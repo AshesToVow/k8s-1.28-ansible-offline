@@ -1,0 +1,20 @@
+---
+enable_resource_allocatable: true
+
+kube_reserved_cpu: 500m
+kube_reserved_memory: 2Gi
+kube_reserved_ephemeral_storage: 5Gi
+system_reserved_cpu: 600m
+system_reserved_memory: 1Gi
+system_reserved_ephemeral_storage: 10Gi
+
+kubelet_cgroup_pre_commands:
+  - ExecStartPre=/usr/bin/mkdir -p /sys/fs/cgroup/memory/kubelet.slice
+  - ExecStartPre=/usr/bin/mkdir -p /sys/fs/cgroup/cpu,cpuacct/kubelet.slice
+  - ExecStartPre=/usr/bin/mkdir -p /sys/fs/cgroup/hugetlb/kubelet.slice
+  - ExecStartPre=/usr/bin/mkdir -p /sys/fs/cgroup/pids/kubelet.slice
+  - ExecStartPre=/usr/bin/mkdir -p /sys/fs/cgroup/cpuset/kubelet.slice
+  - ExecStartPre=/usr/bin/mkdir -p /sys/fs/cgroup/systemd/kubelet.slice
+  - ExecStartPre=/usr/bin/mkdir -p /sys/fs/cgroup/hugetlb/system.slice
+  - ExecStartPre=/usr/bin/mkdir -p /sys/fs/cgroup/cpuset/system.slice
+  - ExecStartPre=/usr/bin/mkdir -p /sys/fs/cgroup/pids/system.slice

@@ -1,0 +1,5 @@
+---
+# kube-proxy 相关变量见 group_vars/all/vars.yml
+# kube_proxy_mode: ipvs | iptables
+# kube_proxy_ipvs_scheduler: rr
+# kube_proxy_ipvs_strict_arp: true

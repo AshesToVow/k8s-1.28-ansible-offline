@@ -1,0 +1,88 @@
+[all_hosts]
+10.241.241.137 hostname=k8s-master1.deploy.local  ansible_ssh_user=root   ansible_ssh_pass="passwd"  export_disk=/dev/vdb  mount_dir=/export
+10.241.241.138 hostname=k8s-master2.deploy.local  ansible_ssh_user=root   ansible_ssh_pass="passwd"  export_disk=/dev/vdb  mount_dir=/export
+10.241.241.139 hostname=k8s-master3.deploy.local  ansible_ssh_user=root   ansible_ssh_pass="passwd"  export_disk=/dev/vdb  mount_dir=/export
+10.241.241.140 hostname=k8s-node1.deploy.local    ansible_ssh_user=root   ansible_ssh_pass="passwd"  export_disk=/dev/vdb  mount_dir=/export
+
+[haproxy]
+10.241.241.160
+10.241.241.161
+
+[k8s_master]
+10.241.241.137
+10.241.241.138
+10.241.241.139
+
+
+[kubeadm_master1]
+10.241.241.137
+
+[kubeadm_master_other]
+10.241.241.138
+10.241.241.139
+
+[k8s_node]
+10.241.241.140
+
+[etcd]
+#宿主机形式部署时必须填写正确的master节点的ip
+10.241.241.137 etcdname=etcd1
+10.241.241.138 etcdname=etcd2
+10.241.241.139 etcdname=etcd3
+
+[install]
+10.241.241.137
+
+[harbor]
+10.241.241.139
+
+[keepalive]
+10.241.241.246
+10.241.241.247
+[keepalive:vars]
+keepalived_vip=10.241.241.19
+install_keepalive=true
+
+#哪些节点不可被调度pod（填写 k8s_master 组内节点 IP，且需在 all_hosts 中定义 hostname）
+[unscheduler]
+10.241.241.137
+10.241.241.138
+
+[all:vars]
+k8s_master1_hostname=k8s-master1.deploy.local
+k8s_master2_hostname=k8s-master2.deploy.local
+k8s_master3_hostname=k8s-master3.deploy.local
+k8s_master1_ip=10.241.241.137
+k8s_master2_ip=10.241.241.138
+k8s_master3_ip=10.241.241.139
+isdomain=true
+k8s_vip_domain=k8smaster.deploy.local #当isdomain变量为true时，最后会将vip  domain添加到/etc/hosts进行解析 
+lb=10.241.241.19 # 负载均衡/VIP，须与 keepalived_vip 或 HAProxy 监听地址一致（VIP 须漂移到已安装 HAProxy 的节点）
+lb_port=6443
+# kube-proxy 模式：iptables | ipvs（默认 ipvs）
+# kube_proxy_mode=ipvs
+#harbor相关变量
+domain_name=harbor.deploy.local
+project_name=registry
+harbor_user=admin
+harbor_pwd={{ vault_harbor_pwd | default('nRt87ccD&H*T%4WG') }}
+#nfs相关变量
+nfs_use_local=true
+nfs_server=10.241.241.137
+nfs_path=/export/nfs
+nfs_client_cidr=10.241.241.0/24
+#calico相关变量
+install_calico=true #当为true时，安装calico 不安装flannel，反之则安装flannel
+install_calico_method=operator #指定calico的两种安装方式，一种是operator, 一种是manifests 
+#calico.yaml中指定calico网络模式
+interface=ens33 #指定网卡名称
+calico_net_mode=vxlan #设置calico网络模式 支持设置vxlan,IPIP
+#k8s相关变量
+containerd_root=/export/containerd
+calico_version=v3.25.0
+# Master 是否允许调度业务 Pod（单节点 all-in-one 可设 true）
+k8s_master_schedulable=false
+etcd_local_dataDir=/export/etcd #etcd挂载的宿主机目录
+etcd_install_mode=container #nocontainer
+pod_cidr=10.244.0.0/16 #k8s初始化默认的pod网段，不建议修改
+service_cidr=10.96.0.0/12

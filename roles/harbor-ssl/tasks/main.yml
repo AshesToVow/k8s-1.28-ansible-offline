@@ -1,0 +1,70 @@
+---
+- name: ensure harbor tmp dir
+  file:
+    path: "{{ deploy_tmp_harbor }}"
+    state: directory
+    mode: '0755'
+
+- name: remove old harbor certs when force regenerate
+  file:
+    path: "{{ deploy_tmp_harbor }}/{{ item }}"
+    state: absent
+  loop:
+    - ca.crt
+    - ca.key
+    - ca.srl
+    - "{{ domain_name }}.crt"
+    - "{{ domain_name }}.key"
+    - "{{ domain_name }}.csr"
+  when: harbor_force_regenerate_certs | default(false) | bool
+
+- name: copy v3.ext template
+  template:
+    src: v3.ext
+    dest: "{{ deploy_tmp_harbor }}/v3.ext"
+    mode: 0644
+
+- name: check existing harbor ca
+  stat:
+    path: "{{ deploy_tmp_harbor }}/ca.crt"
+  register: harbor_ca
+
+- name: create ca key
+  shell:
+    chdir: "{{ deploy_tmp_harbor }}"
+    cmd: openssl genrsa -out ca.key 4096
+  when: harbor_force_regenerate_certs | default(false) | bool or not harbor_ca.stat.exists
+
+- name: create ca cert
+  shell:
+    chdir: "{{ deploy_tmp_harbor }}"
+    cmd: openssl req -x509 -new -nodes -sha512 -days 3650 -subj "/C=CN/ST=Beijing/L=Beijing/O=OP/OU=deploy/CN={{ domain_name }}" -key ca.key -out ca.crt
+  when: harbor_force_regenerate_certs | default(false) | bool or not harbor_ca.stat.exists
+
+- name: create server key
+  shell:
+    chdir: "{{ deploy_tmp_harbor }}"
+    cmd: openssl genrsa -out {{ domain_name }}.key 4096
+  when: harbor_force_regenerate_certs | default(false) | bool or not harbor_ca.stat.exists
+
+- name: create server csr
+  shell:
+    chdir: "{{ deploy_tmp_harbor }}"
+    cmd: openssl req -sha512 -new -subj "/C=CN/ST=Beijing/L=Beijing/O=OP/OU=deploy/CN={{ domain_name }}" -key {{ domain_name }}.key -out {{ domain_name }}.csr
+  when: harbor_force_regenerate_certs | default(false) | bool or not harbor_ca.stat.exists
+
+- name: create server cert
+  shell:
+    chdir: "{{ deploy_tmp_harbor }}"
+    cmd: openssl x509 -req -sha512 -days 3650 -extfile v3.ext -CA ca.crt -CAkey ca.key -CAcreateserial -in {{ domain_name }}.csr -out {{ domain_name }}.crt
+  when: harbor_force_regenerate_certs | default(false) | bool or not harbor_ca.stat.exists
+
+- name: show harbor cert summary
+  debug:
+    msg: |
+      Harbor 证书已生成/更新:
+        domain : {{ domain_name }}
+        ca     : {{ deploy_tmp_harbor }}/ca.crt
+        cert   : {{ deploy_tmp_harbor }}/{{ domain_name }}.crt
+        key    : {{ deploy_tmp_harbor }}/{{ domain_name }}.key
+  run_once: true

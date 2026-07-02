@@ -1,0 +1,114 @@
+---
+- import_tasks: hostname.yml
+- import_tasks: disk.yml
+- import_tasks: users.yml
+- import_tasks: hosts.yml
+- import_tasks: kube-proxy-sysctl.yml
+  when: kube_proxy_mode | default('ipvs') == 'ipvs'
+
+- name: stop swap
+  shell: swapoff -a
+
+- name: add profile
+  lineinfile:
+    dest: /etc/profile
+    line: "export PATH=/usr/bin:$PATH"
+  notify: reload profile
+  
+- name: set fstab swap off
+  shell: sed -i '/ swap / s/^\(.*\)$/#\1/g' /etc/fstab
+
+- name: yum libselinux-python
+  shell: yum -y install libselinux-python
+
+- name: set selinux to disabled
+  selinux:
+        policy: targeted
+        state: disabled
+        
+- name: start br_netfilter
+  shell: modprobe br_netfilter
+
+- name: add harbor domain to /etc/hosts
+  lineinfile:
+    dest: /etc/hosts
+    line: "{{ harbor_ip }} {{ domain_name }}"
+    regexp: ".*{{ domain_name | regex_escape() }}$"
+    state: present
+  vars:
+    harbor_ip: >-
+      {{ harbor_hosts_ip | default(
+           groups['harbor'][0] if (groups.get('harbor', []) | length > 0)
+           else groups.get('master', groups.get('k8s_master', [ansible_default_ipv4.address]))[0]
+         ) }}
+  when: domain_name is defined
+
+- name: set timezone to CST shanghai
+  timezone:
+        name: Asia/Shanghai
+
+- name: set lang to utf8
+  copy:
+        dest: /etc/locale.conf
+        content: 'LANG="en_US.UTF-8"'
+
+- name: set 20-nproc
+  template:
+        src: 20-nproc.conf
+        dest: /etc/security/limits.d/20-nproc.conf
+
+- name: set limit.conf
+  template:
+        src: limits.conf
+        dest: /etc/security/limits.conf
+
+- name: stop service
+  service:
+        name: '{{ item }}'
+        state: stopped
+        enabled: no
+  ignore_errors: true
+  with_items:
+        - postfix
+        - firewalld
+        - nscd
+        - dnsmasq
+
+- name: ensure time sync service is running
+  service:
+    name: "{{ item }}"
+    state: started
+    enabled: yes
+  loop:
+    - chronyd
+    - chrony
+    - ntpd
+  ignore_errors: true
+
+- name: start service
+  service:
+        name: '{{ item }}'
+        state: started
+        enabled: yes
+  with_items:
+        - sshd
+
+
+- name: add net.bridge.bridge-nf-call-ip6tables to /etc/sysctl.conf
+  lineinfile:
+    dest: /etc/sysctl.conf
+    regexp: '^net.bridge.bridge-nf-call-ip6tables'
+    line: "net.bridge.bridge-nf-call-ip6tables = 1"
+  notify: reload sysctl
+- name: add net.bridge.bridge-nf-call-iptables to /etc/sysctl.conf
+  lineinfile:
+    dest: /etc/sysctl.conf
+    regexp: '^net.bridge.bridge-nf-call-iptables'
+    line: "net.bridge.bridge-nf-call-iptables = 1"
+  notify: reload sysctl
+- name: set net.ipv4.ip_forward = 1
+  lineinfile:
+    dest: /etc/sysctl.conf
+    regexp: '^net.ipv4.ip_forward'
+    line: 'net.ipv4.ip_forward = 1'
+  notify: reload sysctl

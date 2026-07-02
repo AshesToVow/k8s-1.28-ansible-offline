@@ -1,0 +1,7 @@
+---
+- name: cordon nodes marked unschedulable
+  shell: kubectl cordon {{ hostvars[item]['hostname'] | default(hostvars[item]['ansible_hostname'] | default(item)) }}
+  loop: "{{ groups['unscheduler'] | default([]) }}"
+  when: groups['unscheduler'] is defined and groups['unscheduler'] | length > 0
+  environment:
+    KUBECONFIG: /root/.kube/config

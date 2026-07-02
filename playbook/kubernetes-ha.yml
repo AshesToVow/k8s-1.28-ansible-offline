@@ -1,0 +1,175 @@
+---
+- name: Preflight checks
+  hosts: all_hosts
+  gather_facts: yes
+  tags: [preflight, always]
+  roles:
+    - { role: preflight }
+
+- name: Preflight checks for LB nodes
+  hosts: haproxy:keepalive
+  gather_facts: yes
+  tags: [preflight, always]
+  roles:
+    - { role: preflight }
+
+- name: Initialization common module
+  hosts: all_hosts
+  tags: [base, always]
+  roles:
+    - { role: common }
+    - { role: common-ha }
+    - { role: kube-bin }
+
+- name: Initialization deploy directories
+  hosts: install
+  tags: [base, always]
+  roles:
+    - { role: install }
+
+- name: Install haproxy
+  hosts: haproxy
+  tags: [lb, haproxy, base]
+  roles:
+    - { role: common-node }
+    - { role: haproxy }
+
+- name: Install keepalive
+  hosts: keepalive
+  tags: [lb, keepalive, base]
+  roles:
+    - { role: common-node }
+    - { role: keepalive, when: install_keepalive | bool }
+
+- name: Create harbor ssl
+  hosts: install
+  tags: [harbor, base]
+  roles:
+    - { role: harbor-ssl }
+
+- name: Install containerd
+  hosts: all_hosts
+  tags: [base, always]
+  roles:
+    - { role: containerd }
+
+- name: Initialization docker-compose
+  hosts: harbor
+  tags: [harbor]
+  roles:
+    - { role: docker-ce }
+    - { role: docker-compose }
+
+- name: Install harbor
+  hosts: harbor
+  tags: [harbor]
+  roles:
+    - { role: harbor }
+
+- name: Create etcd ssl certs
+  hosts: install
+  tags: [k8s, etcd]
+  roles:
+    - { role: etcd-ssl, when: etcd_install_mode == 'nocontainer' }
+
+- name: Deploy etcd cluster
+  hosts: etcd
+  tags: [k8s, etcd]
+  roles:
+    - { role: etcd, when: etcd_install_mode == 'nocontainer' }
+
+- name: Load and push master images to Harbor
+  hosts: kubeadm_master1
+  tags: [k8s, harbor]
+  roles:
+    - { role: k8s-master }
+
+- name: Load and push node images to Harbor
+  hosts: k8s_node
+  tags: [k8s, harbor]
+  roles:
+    - { role: k8s-node }
+
+- name: Render kubeadm config for container etcd
+  hosts: install
+  tags: [k8s]
+  roles:
+    - role: etcd-ssl
+      tasks_from: container-config
+
+- name: Deploy add-cniPlugin-on
+  hosts: k8s_master,k8s_node
+  tags: [network, cni]
+  roles:
+    - { role: add-cniPlugin-on }
+
+- name: Prepare kubelet cgroup slices before cluster init
+  hosts: k8s_master,k8s_node
+  tags: [base]
+  roles:
+    - role: resource-allocatable
+      when: enable_resource_allocatable | default(true) | bool
+
+- name: Initialization k8s cluster
+  hosts: kubeadm_master1
+  tags: [k8s]
+  roles:
+    - { role: kubeadm-master1 }
+
+- name: Create join cluster shell
+  hosts: kubeadm_master1
+  tags: [k8s]
+  roles:
+    - { role: kubeadm-shell-ha }
+
+- name: Join cluster master other
+  hosts: kubeadm_master_other
+  tags: [k8s]
+  roles:
+    - { role: kubeadm-master-other }
+
+- name: Join cluster node
+  hosts: k8s_node
+  tags: [k8s]
+  roles:
+    - { role: kubeadm-node }
+
+- name: Configure kubelet resource reservations
+  hosts: k8s_master,k8s_node
+  tags: [base, k8s]
+  roles:
+    - role: resource-allocatable
+      when: enable_resource_allocatable | default(true) | bool
+
+- name: Upgrade cluster parameter
+  hosts: k8s_master
+  serial: 1
+  tags: [k8s]
+  roles:
+    - { role: upgrade-parameter }
+
+- name: Set nfs server
+  hosts: k8s_master,k8s_node
+  tags: [nfs]
+  roles:
+    - role: nfs-server
+      when: >
+        install_nfs | default(true) | bool
+        and (
+          (nfs_use_local | default(true) | bool
+            and inventory_hostname == (groups['k8s_master'] | default(groups['master'] | default([])))[0])
+          or (not nfs_use_local | default(true) | bool
+            and inventory_hostname == nfs_server)
+        )
+
+- name: Cordon unscheduler nodes
+  hosts: kubeadm_master1
+  tags: [k8s]
+  roles:
+    - { role: unscheduler }
+
+- name: Deploy add-on
+  hosts: kubeadm_master1
+  tags: [addon, calico, ingress, metrics]
+  roles:
+    - { role: add-on }

@@ -1,0 +1,28 @@
+# This section includes base Calico installation configuration.
+# For more information, see: https://projectcalico.docs.tigera.io/master/reference/installation/api#operator.tigera.io/v1.Installation
+apiVersion: operator.tigera.io/v1
+kind: Installation
+metadata:
+  name: default
+spec:
+  # 离线 Harbor：镜像格式 <registry><imagePath>/<imagePrefix><imageName>:<tag>
+  registry: "{{ domain_name }}/"
+  imagePath: "{{ project_name }}/"
+  imagePrefix: ""
+{% if not harbor_project_public | default(true) | bool %}
+  imagePullSecrets:
+    - name: {{ harbor_image_pull_secret_name | default('harbor-registry') }}
+{% endif %}
+  # 禁用 CSI，避免离线环境缺少 calico/csi 等额外镜像
+  kubeletVolumePluginPath: "None"
+  # Configures Calico networking.
+  calicoNetwork:
+    nodeAddressAutodetectionV4:
+      interface: "{{ interface }}"
+    # Note: The ipPools section cannot be modified post-install.
+    ipPools:
+    - blockSize: 26
+      cidr: "{{ pod_cidr }}"
+      encapsulation: "{% if calico_net_mode | lower == 'vxlan' %}VXLAN{% elif calico_net_mode | lower == 'ipip' %}IPIP{% else %}{{ calico_net_mode | upper }}{% endif %}"
+      natOutgoing: Enabled
+      nodeSelector: all()

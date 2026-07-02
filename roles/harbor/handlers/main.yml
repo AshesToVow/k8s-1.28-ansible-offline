@@ -1,0 +1,6 @@
+---
+- name: restart harbor nginx
+  shell: docker restart nginx
+  args:
+    chdir: /export/server/harbor
+  ignore_errors: yes

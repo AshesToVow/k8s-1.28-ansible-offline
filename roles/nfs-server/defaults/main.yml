@@ -1,0 +1,4 @@
+---
+# true: 使用集群内 k8s_master[0] 作为 NFS 服务端（需配合 nfs-server role）
+# false: 使用 [all:vars] 中的 nfs_server 外部地址
+nfs_use_local: true

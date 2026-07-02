@@ -1,0 +1,27 @@
+---
+- name: Create a xfs filesystem on export disk
+  filesystem:
+    fstype: xfs
+    dev: "{{ export_disk }}"
+  when:
+    - export_disk is defined
+    - mount_dir is defined
+
+- name: get uuid
+  shell: "blkid -s UUID {{ export_disk }} | awk -F '\"' '{print $2}'"
+  register: uuid
+  changed_when: false
+  when:
+    - export_disk is defined
+    - mount_dir is defined
+
+- name: mount data disk
+  mount:
+    path: "{{ mount_dir }}"
+    src: "UUID={{ uuid.stdout }}"
+    fstype: xfs
+    opts: "defaults"
+    state: mounted
+  when:
+    - export_disk is defined
+    - mount_dir is defined

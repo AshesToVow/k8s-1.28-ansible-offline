@@ -1,0 +1,5 @@
+---
+
+- name: change hostname
+  remote_user: root
+  shell: hostnamectl set-hostname {{hostname}}

@@ -1,0 +1,134 @@
+---
+- name: check containerd version
+  command: containerd --version
+  register: containerd_version_check
+  changed_when: false
+  failed_when: false
+
+- name: 创建临时解压目录
+  file:
+    path: /root/containerd-bin
+    state: directory
+  when: >
+    containerd_version_check.rc != 0 or
+    (containerd_version | default('1.7.22')) not in containerd_version_check.stdout
+
+- name: 解压 containerd 二进制包
+  unarchive:
+    src: "containerd/{{ containerd_tar }}"
+    dest: /root/containerd-bin
+    remote_src: no
+  when: >
+    containerd_version_check.rc != 0 or
+    (containerd_version | default('1.7.22')) not in containerd_version_check.stdout
+
+- name: 确保二进制文件有执行权限
+  file:
+    path: "/root/containerd-bin/bin"
+    mode: '0755'
+    recurse: yes
+
+- name: 安装 runc
+  copy:
+    src: "containerd/{{ runc_bin }}"
+    dest: /usr/bin/runc
+    mode: 0755
+    remote_src: no
+  when: >
+    containerd_version_check.rc != 0 or
+    (containerd_version | default('1.7.22')) not in containerd_version_check.stdout
+
+- name: 停止 containerd 服务
+  systemd:
+    name: containerd
+    state: stopped
+  ignore_errors: yes
+  when: >
+    containerd_version_check.rc != 0 or
+    (containerd_version | default('1.7.22')) not in containerd_version_check.stdout
+
+- name: 拷贝 containerd 二进制
+  copy:
+    src: /root/containerd-bin/bin/
+    dest: /usr/bin/
+    remote_src: yes
+  when: >
+    containerd_version_check.rc != 0 or
+    (containerd_version | default('1.7.22')) not in containerd_version_check.stdout
+
+- name: 设置二进制文件执行权限
+  file:
+    path: "{{ item }}"
+    mode: '0755'
+  loop:
+    - /usr/bin/containerd
+    - /usr/bin/containerd-shim
+    - /usr/bin/containerd-shim-runc-v1
+    - /usr/bin/containerd-shim-runc-v2
+    - /usr/bin/ctr
+
+- name: 拷贝 systemd 服务文件
+  copy:
+    src: containerd/containerd.service
+    dest: /usr/lib/systemd/system/containerd.service
+    mode: 0644
+
+- name: 创建数据目录
+  file:
+    path: "{{ containerd_root }}"
+    state: directory
+    mode: '0711'
+
+- name: 创建 containerd 配置目录
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+  loop:
+    - /etc/containerd
+    - /etc/containerd/certs
+
+- name: 从 install 节点读取 Harbor CA
+  slurp:
+    src: "{{ deploy_tmp_harbor }}/ca.crt"
+  register: harbor_ca_content
+  delegate_to: "{{ groups['install'][0] }}"
+  run_once: true
+
+- name: 确认 Harbor CA 已生成
+  assert:
+    that:
+      - harbor_ca_content.content is defined
+      - harbor_ca_content.content | length > 0
+    fail_msg: "Harbor CA 未找到 ({{ deploy_tmp_harbor }}/ca.crt)，请先执行 harbor-ssl"
+  run_once: true
+
+- name: 安装 Harbor CA 到 containerd 信任目录
+  copy:
+    content: "{{ harbor_ca_content.content | b64decode }}"
+    dest: "{{ containerd_harbor_ca_path }}"
+    mode: '0644'
+  when: harbor_ca_content.content is defined and harbor_ca_content.content | length > 0
+  notify: restart containerd
+
+- name: 渲染 config.toml
+  template:
+    src: config.toml.j2
+    dest: /etc/containerd/config.toml
+    mode: 0644
+  notify: restart containerd
+
+- name: systemd 重新加载
+  systemd:
+    daemon_reload: yes
+
+- name: 启动并设置 containerd 开机自启
+  systemd:
+    name: containerd
+    state: started
+    enabled: yes
+
+- name: 删除临时目录
+  file:
+    state: absent
+    path: /root/containerd-bin

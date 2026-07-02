@@ -1,0 +1,6 @@
+---
+- name: copy docker-compose bin
+  copy:
+    src: docker-compose
+    dest: /usr/bin/
+    mode: 0755

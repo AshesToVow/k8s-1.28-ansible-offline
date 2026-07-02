@@ -1,0 +1,43 @@
+---
+- name: check kubelet systemd unit exists
+  stat:
+    path: /usr/lib/systemd/system/kubelet.service
+  register: kubelet_svc
+
+- name: add kubelet cgroup slice pre-start commands
+  lineinfile:
+    path: /usr/lib/systemd/system/kubelet.service
+    regexp: '^{{ item | regex_escape() }}$'
+    line: "{{ item }}"
+    insertbefore: '^ExecStart=/usr/bin/kubelet'
+    state: present
+  loop: "{{ kubelet_cgroup_pre_commands }}"
+  when:
+    - enable_resource_allocatable | bool
+    - kubelet_svc.stat.exists
+  notify: restart kubelet
+
+- name: check kubelet dynamic config exists
+  stat:
+    path: /var/lib/kubelet/config.yaml
+  register: kubelet_config
+
+- name: apply kubelet resource reservation block
+  template:
+    src: kubelet-resource-reserved.yaml.j2
+    dest: /tmp/kubelet-resource-reserved.yaml
+    mode: '0644'
+  when:
+    - enable_resource_allocatable | bool
+    - kubelet_config.stat.exists
+
+- name: merge kubelet resource reservation into config
+  blockinfile:
+    path: /var/lib/kubelet/config.yaml
+    marker: "# {mark} ANSIBLE MANAGED resource-allocatable"
+    block: "{{ lookup('file', '/tmp/kubelet-resource-reserved.yaml') }}"
+    insertafter: EOF
+  when:
+    - enable_resource_allocatable | bool
+    - kubelet_config.stat.exists
+  notify: restart kubelet

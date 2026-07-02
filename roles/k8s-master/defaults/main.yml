@@ -1,0 +1,42 @@
+---
+master_image_tars:
+  - controller.v1.9.6.tar
+  - coredns.v1.10.1.tar
+  - flannel.v0.25.1.tar
+  - flannel-cni-plugin.v1.4.0-flannel1.tar
+  - kube-apiserver.v1.28.15.tar
+  - kube-controller-manager.v1.28.15.tar
+  - kube-proxy.v1.28.15.tar
+  - kube-scheduler.v1.28.15.tar
+  - node-exporter.v1.8.2.tar
+  - pause.v3.9.tar
+  - kube-rbac-proxy.v0.18.0.tar
+  - etcd.v3.5.9.tar
+  - cni.v3.25.1.tar
+  - node.v3.25.1.tar
+  - operator.v1.29.3.tar
+  - pod2daemon-flexvol.v3.25.1.tar
+  - kube-controllers.v3.25.1.tar
+
+# match: ctr images ls 中的 grep 关键字；name: push 到 Harbor 的镜像名
+master_harbor_push:
+  - { match: "ingress-nginx/controller", name: "controller:{{ ingress_nginx_version }}" }
+  - { match: "coredns", name: "coredns:v1.10.1" }
+  - { match: "flannel-cni-plugin", name: "flannel-cni-plugin:v1.4.0-flannel1" }
+  - { match: "flannel:", name: "flannel:v0.25.1" }
+  - { match: "kube-apiserver", name: "kube-apiserver:v{{ kubernetes_version }}" }
+  - { match: "kube-controller-manager", name: "kube-controller-manager:v{{ kubernetes_version }}" }
+  - { match: "kube-proxy", name: "kube-proxy:v{{ kubernetes_version }}" }
+  - { match: "kube-scheduler", name: "kube-scheduler:v{{ kubernetes_version }}" }
+  - { match: "node-exporter", name: "node-exporter:v1.8.2" }
+  - { match: "pause:", name: "pause:3.9" }
+  - { match: "kube-rbac-proxy", name: "kube-rbac-proxy:v0.18.0" }
+  - { match: "etcd:", name: "etcd:3.5.9-0" }
+  - { match: "calico/cni", name: "cni:{{ calico_version }}" }
+  - { match: "calico/node", name: "node:{{ calico_version }}" }
+  - { match: "tigera/operator", name: "operator:{{ calico_operator_version }}" }
+  - { match: "pod2daemon-flexvol", name: "pod2daemon-flexvol:{{ calico_version }}" }
+  - { match: "calico/kube-controllers", name: "kube-controllers:{{ calico_version }}" }
+
+master_extra_files:
+  - bash-completion-2.10-1.ky10.noarch.rpm

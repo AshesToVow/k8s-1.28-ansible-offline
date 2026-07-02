@@ -1,0 +1,306 @@
+{
+  "generated_at": "2026-07-02T21:13:48+08:00",
+  "deploy_base_dir": "/export/ops/k8s",
+  "package_count": 56,
+  "packages": [
+    {
+      "path": "roles/add-cniPlugin-on/files/cni-plugins-linux-amd64-v1.6.2.tgz",
+      "size": 52794236,
+      "sha256": "b8e811578fb66023f90d2e238d80cec3bdfca4b44049af74c374d4fae0f9c090"
+    },
+    {
+      "path": "roles/containerd/files/containerd/containerd-1.7.22-linux-amd64.tar.gz",
+      "size": 47906256,
+      "sha256": "f8b2d935d1f86003f4e0c1af3b9f0d2820bacabe6dc9f562785b74af24c5e468"
+    },
+    {
+      "path": "roles/docker-ce/files/docker/docker-19.03.13.tgz",
+      "size": 62219270,
+      "sha256": "ddb13aff1fcdcceb710bf71a210169b9c1abfd7420eeaf42cf7975f8fae2fcc8"
+    },
+    {
+      "path": "roles/docker-ce/files/docker-ce-19.03.13.tar.gz",
+      "size": 61973319,
+      "sha256": "35dccadd7172749c7b9090886ecfb813a34016da3bfa3383d58c00c27ad3cea6"
+    },
+    {
+      "path": "roles/haproxy/files/haproxy-1.5.18-9.el7.x86_64.rpm",
+      "size": 854488,
+      "sha256": "4c039268bd21ea786535855b293081a71f68d469ef6d4c7013b58e07c3d24ef7"
+    },
+    {
+      "path": "roles/haproxy/files/haproxy-2.2.16-7.ky10.x86_64.rpm",
+      "size": 1011064,
+      "sha256": "f9200a2a259dd0c1ae99acbf25c5c26d64e181c2117018955cfec8d9a0435b92"
+    },
+    {
+      "path": "roles/haproxy/files/haproxy-help-2.2.16-7.ky10.noarch.rpm",
+      "size": 933904,
+      "sha256": "fa124d43cfcdbe036dbc54c5efdc70b73b1fb3d9c25524f78e8e9d398de009d2"
+    },
+    {
+      "path": "roles/harbor/files/harbor-offline-installer-v2.2.0.tgz",
+      "size": 516131175,
+      "sha256": "f4331d3a305c957b725aa4b40eaf39876fc3bc495cc0a9f5639d7ee29a511209"
+    },
+    {
+      "path": "roles/k8s-master/files/bash-completion-2.10-1.ky10.noarch.rpm",
+      "size": 263576,
+      "sha256": "c9cf5711c3a36bbc2178c94c3f06d3afdeeae4798011fdb8feebe9ad1df4a971"
+    },
+    {
+      "path": "roles/k8s-master/files/cni.v3.25.1.tar",
+      "size": 89896960,
+      "sha256": "a250fd7b7f9c0f38d1f9aa12473dfac32ea4dad3f2c60ffbdcd1906bc7e968ba"
+    },
+    {
+      "path": "roles/k8s-master/files/controller.v1.9.6.tar",
+      "size": 264687104,
+      "sha256": "e012d7ae1e88c48add807f5b513065d56fb9db23f5b5b9596ad249031cbd94b7"
+    },
+    {
+      "path": "roles/k8s-master/files/coredns.v1.10.1.tar",
+      "size": 53628928,
+      "sha256": "76b778598a35b77794727b94eea5b2a0e11bd6fd0af0ad7e5177015d3b875ff1"
+    },
+    {
+      "path": "roles/k8s-master/files/etcd.v3.5.9.tar",
+      "size": 295491072,
+      "sha256": "20f04342ea7f9f12eb04b64658badd272aab5580e4de56918e50a7045ff42ca0"
+    },
+    {
+      "path": "roles/k8s-master/files/flannel.v0.25.1.tar",
+      "size": 80557056,
+      "sha256": "e31bdbaaad66764ab690e9363de0e60b35f995c7789539a1e2ed3cf11850d59c"
+    },
+    {
+      "path": "roles/k8s-master/files/flannel-cni-plugin.v1.4.0-flannel1.tar",
+      "size": 10171392,
+      "sha256": "6d8625ea583ef558e1634caa5a5b24367e899e0e873ec31371b03ec0f34ffde2"
+    },
+    {
+      "path": "roles/k8s-master/files/kube-apiserver.v1.28.15.tar",
+      "size": 126097920,
+      "sha256": "4405c19907ce427ce70e22f85da03ac342f354c119f9d61cb33680e36df2f5d3"
+    },
+    {
+      "path": "roles/k8s-master/files/kube-controller-manager.v1.28.15.tar",
+      "size": 122407424,
+      "sha256": "46ce06f9fee30c1f8cf30f5d5170e55782e1f96f5b1ce6277677efcf18a9b83d"
+    },
+    {
+      "path": "roles/k8s-master/files/kube-controllers.v3.25.1.tar",
+      "size": 31925248,
+      "sha256": "0ee0386d1cd96b1ab12afadfbc29238ae2e18c1bb0fef910300f38b5ee4bfa56"
+    },
+    {
+      "path": "roles/k8s-master/files/kube-proxy.v1.28.15.tar",
+      "size": 83051008,
+      "sha256": "ae612bc40ee12340a99ea1100d5d3efb896820aafc6857cc62b76b99fd9cacb0"
+    },
+    {
+      "path": "roles/k8s-master/files/kube-rbac-proxy.v0.18.0.tar",
+      "size": 71462912,
+      "sha256": "fef7dfa03ff7d92d2880899e4210a5c3e70898e09665a3644b5d41beeaa79c8e"
+    },
+    {
+      "path": "roles/k8s-master/files/kube-scheduler.v1.28.15.tar",
+      "size": 60377600,
+      "sha256": "04b63caec3f19b193c4e0ca765937e39eb0194fd1d60ff6e7a723c84144d4216"
+    },
+    {
+      "path": "roles/k8s-master/files/node.v3.25.1.tar",
+      "size": 88342016,
+      "sha256": "e2886d0a88b7bd7d8f2cd8b8ccfd90b522e0681656b0ad5b5fbe4615e2abc5ac"
+    },
+    {
+      "path": "roles/k8s-master/files/node-exporter.v1.8.2.tar",
+      "size": 24431616,
+      "sha256": "8e24ca41fceb7d15aa15b329712c6b68345ef0d96607ccc707352886f1eaa6b6"
+    },
+    {
+      "path": "roles/k8s-master/files/operator.v1.29.3.tar",
+      "size": 21330432,
+      "sha256": "f5982055e7905012aa8454214f355de0615faaa94f9b62d14f3aeaa56d5581db"
+    },
+    {
+      "path": "roles/k8s-master/files/pause.v3.9.tar",
+      "size": 754176,
+      "sha256": "729cbb3749528a9fe7721aae07d008f18581340ce939a0340e668bfcbdac23e4"
+    },
+    {
+      "path": "roles/k8s-master/files/pod2daemon-flexvol.v3.25.1.tar",
+      "size": 7186944,
+      "sha256": "b7cc7c3cef3f8b001ce411296fbc5de31f4b7d0f8a93827e3e937a307f3a79ca"
+    },
+    {
+      "path": "roles/k8s-node/files/cni.v3.25.1.tar",
+      "size": 89896960,
+      "sha256": "a250fd7b7f9c0f38d1f9aa12473dfac32ea4dad3f2c60ffbdcd1906bc7e968ba"
+    },
+    {
+      "path": "roles/k8s-node/files/coredns.v1.10.1.tar",
+      "size": 53628928,
+      "sha256": "76b778598a35b77794727b94eea5b2a0e11bd6fd0af0ad7e5177015d3b875ff1"
+    },
+    {
+      "path": "roles/k8s-node/files/flannel.v0.25.1.tar",
+      "size": 80557056,
+      "sha256": "e31bdbaaad66764ab690e9363de0e60b35f995c7789539a1e2ed3cf11850d59c"
+    },
+    {
+      "path": "roles/k8s-node/files/flannel-cni-plugin.v1.4.0-flannel1.tar",
+      "size": 10171392,
+      "sha256": "6d8625ea583ef558e1634caa5a5b24367e899e0e873ec31371b03ec0f34ffde2"
+    },
+    {
+      "path": "roles/k8s-node/files/kube-controllers.v3.25.1.tar",
+      "size": 31925248,
+      "sha256": "0ee0386d1cd96b1ab12afadfbc29238ae2e18c1bb0fef910300f38b5ee4bfa56"
+    },
+    {
+      "path": "roles/k8s-node/files/kube-proxy.v1.28.15.tar",
+      "size": 83051008,
+      "sha256": "ae612bc40ee12340a99ea1100d5d3efb896820aafc6857cc62b76b99fd9cacb0"
+    },
+    {
+      "path": "roles/k8s-node/files/kube-rbac-proxy.v0.18.0.tar",
+      "size": 71462912,
+      "sha256": "fef7dfa03ff7d92d2880899e4210a5c3e70898e09665a3644b5d41beeaa79c8e"
+    },
+    {
+      "path": "roles/k8s-node/files/kube-state-metrics.v2.9.2.tar",
+      "size": 43553280,
+      "sha256": "0bd7fe7e94371f98b0c6667448210b374fa9e026dfae61aab70b5ceee2c93efa"
+    },
+    {
+      "path": "roles/k8s-node/files/kube-webhook-certgen.v1.4.4.tar",
+      "size": 64870400,
+      "sha256": "8cbba6808899331e93af57204a29c5f089ff34ee6f534281c825c68f0e2cb969"
+    },
+    {
+      "path": "roles/k8s-node/files/metrics-server.v0.7.2.tar",
+      "size": 68161536,
+      "sha256": "84f65ff1626ea8ac03dd8e7849a01a3b14128c1afc62f9b3ef465cb18057e14a"
+    },
+    {
+      "path": "roles/k8s-node/files/nfs-subdir-external-provisioner.v4.0.2.tar",
+      "size": 45084160,
+      "sha256": "bba856582878957582f15ffaf7bcffb5b1d2b091ff8e9b1dac727a30c9497372"
+    },
+    {
+      "path": "roles/k8s-node/files/node.v3.25.1.tar",
+      "size": 88342016,
+      "sha256": "e2886d0a88b7bd7d8f2cd8b8ccfd90b522e0681656b0ad5b5fbe4615e2abc5ac"
+    },
+    {
+      "path": "roles/k8s-node/files/node-exporter.v1.8.2.tar",
+      "size": 24431616,
+      "sha256": "8e24ca41fceb7d15aa15b329712c6b68345ef0d96607ccc707352886f1eaa6b6"
+    },
+    {
+      "path": "roles/k8s-node/files/operator.v1.29.3.tar",
+      "size": 21330432,
+      "sha256": "f5982055e7905012aa8454214f355de0615faaa94f9b62d14f3aeaa56d5581db"
+    },
+    {
+      "path": "roles/k8s-node/files/pause.v3.9.tar",
+      "size": 754176,
+      "sha256": "729cbb3749528a9fe7721aae07d008f18581340ce939a0340e668bfcbdac23e4"
+    },
+    {
+      "path": "roles/k8s-node/files/pod2daemon-flexvol.v3.25.1.tar",
+      "size": 7186944,
+      "sha256": "b7cc7c3cef3f8b001ce411296fbc5de31f4b7d0f8a93827e3e937a307f3a79ca"
+    },
+    {
+      "path": "roles/keepalive/files/keepalive.tar.gz",
+      "size": 2156308,
+      "sha256": "8bb3fd87296307d240fc663757489ec7d448d1cfcaac5f5a79905397f76adcc8"
+    },
+    {
+      "path": "roles/keepalive/files/keepalive_1.18.tar.gz",
+      "size": 13430580,
+      "sha256": "abe8d572a2e4cb2041129e2140a8c9d6a68ff957b7f68fe226e14743fff087dd"
+    },
+    {
+      "path": "roles/kube-bin/files/kube/3f5ba2b53701ac9102ea7c7ab2ca6616a8cd5966591a77577585fde1c434ef74-cri-tools-1.26.0-0.x86_64.rpm",
+      "size": 9014454,
+      "sha256": "3f5ba2b53701ac9102ea7c7ab2ca6616a8cd5966591a77577585fde1c434ef74"
+    },
+    {
+      "path": "roles/kube-bin/files/kube/a24e42254b5a14b67b58c4633d29c27370c28ed6796a80c455a65acc813ff374-kubectl-1.28.2-0.x86_64.rpm",
+      "size": 11548718,
+      "sha256": "a24e42254b5a14b67b58c4633d29c27370c28ed6796a80c455a65acc813ff374"
+    },
+    {
+      "path": "roles/kube-bin/files/kube/cee73f8035d734e86f722f77f1bf4e7d643e78d36646fd000148deb8af98b61c-kubeadm-1.28.2-0.x86_64.rpm",
+      "size": 11443054,
+      "sha256": "cee73f8035d734e86f722f77f1bf4e7d643e78d36646fd000148deb8af98b61c"
+    },
+    {
+      "path": "roles/kube-bin/files/kube/conntrack-tools-1.4.6-2.ky10.x86_64.rpm",
+      "size": 168672,
+      "sha256": "89e8bdb31850a5fe70a8313e58104578c3665dd1656eb11deda9ed7aef5efbdb"
+    },
+    {
+      "path": "roles/kube-bin/files/kube/conntrack-tools-help-1.4.6-2.ky10.noarch.rpm",
+      "size": 24544,
+      "sha256": "9177edeaea57475a1387f6edfd05f40ee86d48d65830e945ded33143976b9391"
+    },
+    {
+      "path": "roles/kube-bin/files/kube/e1cae938e231bffa3618f5934a096bd85372ee9b1293081f5682a22fe873add8-kubelet-1.28.2-0.x86_64.rpm",
+      "size": 21702898,
+      "sha256": "e1cae938e231bffa3618f5934a096bd85372ee9b1293081f5682a22fe873add8"
+    },
+    {
+      "path": "roles/kube-bin/files/kube/libnetfilter_cthelper-1.0.0-15.ky10.x86_64.rpm",
+      "size": 20532,
+      "sha256": "7ec9c950b53a24fd14e67c520cc14b62962c338883cae5ee76e68d07b47be983"
+    },
+    {
+      "path": "roles/kube-bin/files/kube/libnetfilter_cttimeout-1.0.0-13.ky10.x86_64.rpm",
+      "size": 21488,
+      "sha256": "081b4e0fb6d4745f4efb3962337028c6ffdd703dca54edccd5fa20676035a39a"
+    },
+    {
+      "path": "roles/kube-bin/files/kube/libnetfilter_queue-1.0.5-1.ky10.x86_64.rpm",
+      "size": 25596,
+      "sha256": "0654e00cfc7ac90c8a51b121f4cff90aac10c4c0b1f16fe09ce3a569dddd547d"
+    },
+    {
+      "path": "roles/kube-bin/files/kube/socat-1.7.3.2-8.ky10.x86_64.rpm",
+      "size": 159184,
+      "sha256": "367fb468dd67f37f9c17c5c22165796b8224bd33906507b9e594c107b2cb5580"
+    },
+    {
+      "path": "roles/kube-bin/files/kube1.18.12.tar.gz",
+      "size": 66351333,
+      "sha256": "373c1880e1ecf8cc3bb76bd664f49462e4f689bc2762e84a816246744e2b9f8f"
+    },
+    {
+      "path": "roles/kube-bin/files/kube1.28.2.tar.gz",
+      "size": 54063710,
+      "sha256": "9b3f301008dd95ea04476485072ba3103e5362a4b66ae0e67569978501231d63"
+    }
+  ],
+  "component_versions": {
+    "kubernetes": "1.28.15",
+    "containerd": "1.7.22",
+    "containerd_root": "/export/containerd",
+    "runc": "1.2.0",
+    "calico": "v3.25.0",
+    "calico_operator": "v1.29.3",
+    "cni_plugins": "v1.6.2",
+    "ingress_nginx": "v1.9.6",
+    "etcd": "3.5.9-0",
+    "pause": "3.9",
+    "coredns": "v1.10.1",
+    "metrics_server": "v0.7.2"
+  },
+  "notes": [
+    "CNI plugins 仅保留于 roles/add-cniPlugin-on/files/",
+    "Calico 离线 tar 文件名可为 v3.25.1，Harbor push tag 由 calico_version 决定",
+    "kube-bin: kube{{ kubernetes_version }}.tar.gz 提供 systemd/RPM；files/kubeadm|kubectl|kubelet 二进制覆盖为 kubernetes_version"
+  ]
+}

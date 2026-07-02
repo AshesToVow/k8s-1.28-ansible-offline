@@ -1,0 +1,32 @@
+---
+- stat:
+    path: "/etc/keepalived/keepalived.conf"
+  register: keepalived_conf
+
+- name: copy keepalive
+  unarchive:
+    src: keepalive.tar.gz
+    dest: /root
+  when: not keepalived_conf.stat.exists
+
+- name: install keepalive
+  command: chdir=/root/keepalive sh install.sh
+  when: not keepalived_conf.stat.exists
+
+- name: delete tmp file
+  file:
+    state: absent
+    path: /root/keepalive
+
+- name: copy keepalived.conf
+  template:
+    src: keepalived.conf
+    dest: /etc/keepalived/keepalived.conf
+
+- name: start service
+  service:
+        name: '{{ item }}'
+        state: started
+        enabled: yes
+  with_items:
+        - keepalived

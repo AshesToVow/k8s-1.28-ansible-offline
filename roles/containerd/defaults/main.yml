@@ -1,0 +1,6 @@
+---
+containerd_version: "1.7.22"
+containerd_tar: "containerd-{{ containerd_version }}-linux-amd64.tar.gz"
+containerd_root: "/export/containerd"
+runc_bin: "runc.amd64_1.2.0"
+containerd_harbor_ca_path: "/etc/containerd/certs/harbor-ca.crt"

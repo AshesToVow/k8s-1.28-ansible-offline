@@ -1,0 +1,29 @@
+---
+- name: Install nfs package 
+  yum:
+    name: nfs-utils
+    state: present
+  vars:
+    ansible_python_interpreter: /usr/bin/python3
+- name: Create NFS export directory
+  file:
+    path: "{{ nfs_path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0777'
+     
+- name: Set exports
+  lineinfile:
+    dest: /etc/exports
+    regexp: '^{{ nfs_path | regex_escape() }} '
+    line: '{{ nfs_path }} {{ nfs_client_cidr }}(rw,sync,insecure,no_subtree_check,no_root_squash)'
+    state: present
+
+- name: Start nfs server
+  service:
+        name: '{{ item }}'
+        state: started
+        enabled: yes
+  with_items:
+        - nfs

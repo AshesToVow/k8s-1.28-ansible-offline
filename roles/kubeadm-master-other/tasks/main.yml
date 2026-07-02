@@ -1,0 +1,34 @@
+---
+- name: check if control-plane already joined
+  stat:
+    path: /etc/kubernetes/kubelet.conf
+  register: kubelet_conf
+
+- name: read control-plane join script from install node
+  slurp:
+    src: "{{ deploy_tmp_k8s }}/master.sh"
+  delegate_to: "{{ groups['install'][0] }}"
+  register: master_join_script
+  when: not kubelet_conf.stat.exists
+
+- name: join cluster as control-plane
+  shell: "{{ master_join_script.content | b64decode }}"
+  args:
+    executable: /bin/bash
+  when: not kubelet_conf.stat.exists
+
+- name: control-plane already joined
+  debug:
+    msg: "控制面节点已加入集群，跳过 kubeadm join"
+  when: kubelet_conf.stat.exists
+
+- name: add .kube
+  file:
+    path: /root/.kube/
+    state: directory
+
+- name: copy config file
+  shell: \cp -f /etc/kubernetes/admin.conf /root/.kube/config
+  args:
+    executable: /bin/bash
+  when: kubelet_conf.stat.exists or not kubelet_conf.stat.exists

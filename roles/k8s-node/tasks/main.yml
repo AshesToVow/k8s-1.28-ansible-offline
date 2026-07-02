@@ -1,0 +1,70 @@
+---
+- name: build effective node image lists
+  set_fact:
+    effective_node_image_tars: "{{ node_image_tars }}"
+    effective_node_harbor_push: "{{ node_harbor_push }}"
+
+- name: drop metrics-server images when disabled
+  set_fact:
+    effective_node_image_tars: "{{ effective_node_image_tars | reject('search', 'metrics-server') | list }}"
+    effective_node_harbor_push: "{{ effective_node_harbor_push | rejectattr('match', 'search', 'metrics-server') | list }}"
+  when: not (install_metrics | default(true) | bool)
+
+- name: drop ingress webhook images when disabled
+  set_fact:
+    effective_node_image_tars: "{{ effective_node_image_tars | reject('search', 'kube-webhook-certgen') | list }}"
+    effective_node_harbor_push: "{{ effective_node_harbor_push | rejectattr('match', 'search', 'kube-webhook-certgen') | list }}"
+  when: not (install_ingress | default(true) | bool)
+
+- name: drop nfs provisioner images when disabled
+  set_fact:
+    effective_node_image_tars: "{{ effective_node_image_tars | reject('search', 'nfs-subdir-external-provisioner') | list }}"
+    effective_node_harbor_push: "{{ effective_node_harbor_push | rejectattr('match', 'search', 'nfs-subdir-external-provisioner') | list }}"
+  when: not (install_nfs | default(true) | bool)
+
+- name: wait for Harbor API to be ready
+  uri:
+    url: "https://{{ domain_name }}/api/v2.0/health"
+    method: GET
+    user: "{{ harbor_user }}"
+    password: "{{ harbor_pwd }}"
+    ca_path: "{{ containerd_harbor_ca_path }}"
+    status_code: 200
+  register: harbor_health
+  until: harbor_health.status == 200
+  retries: 30
+  delay: 10
+  run_once: true
+
+- name: copy images
+  copy:
+    src: "{{ item }}"
+    dest: /root/images/
+  loop: "{{ effective_node_image_tars }}"
+
+- name: load image if not already imported
+  shell: |
+    set -e
+    PATTERN=$(echo "{{ item }}" | sed 's/\.tar$//' | sed 's/\.v/:/')
+    if ctr images ls -q | grep -qiF "$(echo "$PATTERN" | cut -d: -f1)"; then
+      echo "skip import: {{ item }}"
+      exit 0
+    fi
+    ctr image import "/root/images/{{ item }}"
+  args:
+    executable: /bin/bash
+  loop: "{{ effective_node_image_tars }}"
+  register: image_import
+  changed_when: "'skip import' not in image_import.stdout"
+
+- name: Tag and push images to Harbor registry
+  include_tasks: harbor-push.yml
+  loop: "{{ effective_node_harbor_push }}"
+  loop_control:
+    loop_var: push_item
+  run_once: true
+
+- name: delete tmp file
+  file:
+    state: absent
+    path: /root/images/

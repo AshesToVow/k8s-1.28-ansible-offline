@@ -1,0 +1,21 @@
+---
+- name: copy cni plugins tarball
+  copy:
+    src: "{{ cni_plugins_tar }}"
+    dest: /root/sshm/
+  tags: [cni]
+
+- name: Create cni directory
+  file:
+    path: "/opt/cni/bin/"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  tags: [cni]
+
+- name: install cni-plugins
+  shell: tar -xf /root/sshm/{{ cni_plugins_tar }} -C /opt/cni/bin/
+  args:
+    creates: /opt/cni/bin/loopback
+  tags: [cni]

@@ -1,0 +1,43 @@
+---
+- stat:
+    path: "/usr/lib/systemd/system/kubelet.service.d/10-kubeadm.conf"
+  register: kubelet_kubeadm_conf
+
+- name: unarchive kube rpm bundle
+  unarchive:
+    src: "{{ kube_bin_tar }}"
+    dest: /root
+  when: not kubelet_kubeadm_conf.stat.exists
+
+- name: install kube rpms and enable kubelet
+  command: chdir=/root/kube sh install.sh
+  when: not kubelet_kubeadm_conf.stat.exists
+
+- name: copy kubernetes binaries (override RPM versions)
+  copy:
+    src: "{{ item }}"
+    dest: "/usr/bin/{{ item }}"
+    mode: '0755'
+  loop: "{{ kube_bin_files }}"
+
+- name: check kubernetes binary versions
+  command: "{{ kube_bin_version_cmds[item] }}"
+  loop: "{{ kube_bin_files }}"
+  register: kube_bin_version_out
+  changed_when: false
+
+- name: assert kubernetes binary versions match kubernetes_version
+  assert:
+    that:
+      - item.stdout is search('v' ~ kubernetes_version)
+    fail_msg: >
+      {{ item.item }} 版本 ({{ item.stdout }}) 与 kubernetes_version (v{{ kubernetes_version }}) 不一致，
+      请更新 roles/kube-bin/files/{{ item.item }} 并重新打包 kube{{ kubernetes_version }}.tar.gz
+  loop: "{{ kube_bin_version_out.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: delete tmp file
+  file:
+    state: absent
+    path: /root/kube

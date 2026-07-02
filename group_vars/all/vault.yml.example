@@ -1,0 +1,28 @@
+---
+# 敏感变量 — 复制为 vault.yml 后加密（生产环境推荐，Lab 可跳过）
+#
+# 初始化：
+#   cp group_vars/all/vault.yml.example group_vars/all/vault.yml
+#   vi group_vars/all/vault.yml
+#   ansible-vault encrypt group_vars/all/vault.yml
+#
+# 部署前验证（确认 Vault 可解密、变量可加载）：
+#   bash tools/verify_manifest.sh
+#   ansible-playbook playbook/preflight.yml --ask-vault-pass
+#   ansible install -m ping --ask-vault-pass
+#
+# 单 Master 完整部署（与 Readme §1.6 一致）：
+#   cp hosts_single hosts && vi hosts
+#   cp group_vars/all/vault.yml.example group_vars/all/vault.yml && vi group_vars/all/vault.yml
+#   ansible-vault encrypt group_vars/all/vault.yml
+#   bash tools/verify_manifest.sh
+#   ansible-playbook playbook/preflight.yml --ask-vault-pass
+#   ansible-playbook playbook/kubernetes-single.yml --ask-vault-pass
+
+vault_harbor_pwd: "changeme"
+
+# 可选：不在 hosts 写 ansible_ssh_pass 时使用（需配合 host_vars）
+# vault_ansible_ssh_pass: "changeme"
+
+# 可选：覆盖 kubeadm init bootstrap token（join 脚本不读此变量）
+# vault_kubeadm_bootstrap_token: "abcdef.0123456789abcdef"

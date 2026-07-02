@@ -1,0 +1,11 @@
+[harbor]
+10.241.241.139 hostname=harbor.deploy.local         ansible_ssh_user=root   ansible_ssh_pass="WXd983959" export_disk=/dev/vdb  mount_dir=/export
+
+[install]
+10.241.241.137
+
+[all:vars]
+domain_name=harbor.deploy.local
+project_name=registry
+harbor_user=admin
+harbor_pwd=nRt87ccD&H*T%4WG

@@ -1,0 +1,19 @@
+---
+- name: yum-clean-metadata
+  command: yum clean metadata
+  args:
+        warn: no
+- name: reload profile
+  shell: source /etc/profile
+- name: reload sysctl
+  shell: sysctl -p /etc/sysctl.conf
+
+- name: reload sshd
+  service:
+        name: sshd
+        state: reloaded
+
+- name: reload ntpd
+  service:
+        name: ntpd
+        state: reloaded

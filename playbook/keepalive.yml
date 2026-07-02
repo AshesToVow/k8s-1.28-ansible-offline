@@ -1,0 +1,10 @@
+---
+- name: Initialization common module
+  hosts: keepalive
+  roles:
+    - { role: common-node }
+
+- name: Install keepalive
+  hosts: keepalive
+  roles:
+    - { role: keepalive, when: install_keepalive | bool }

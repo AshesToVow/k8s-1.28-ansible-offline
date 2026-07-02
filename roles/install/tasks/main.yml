@@ -1,0 +1,9 @@
+---
+- name: ensure deploy tmp directories exist
+  file:
+    path: "{{ item }}"
+    state: directory
+  with_items:
+    - "{{ deploy_tmp_k8s }}"
+    - "{{ deploy_tmp_harbor }}"
+    - "{{ deploy_tmp_etcd }}"

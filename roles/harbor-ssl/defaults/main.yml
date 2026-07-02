@@ -1,0 +1,3 @@
+---
+# true: 删除旧证书并重新生成（修改 domain_name 后需设为 true 再执行 harbor-ssl）
+harbor_force_regenerate_certs: false

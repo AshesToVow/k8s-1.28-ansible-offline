@@ -1,0 +1,11 @@
+---
+
+- name: root pub key
+  authorized_key:
+        user: root
+        comment: root@ops
+        key: '{{ item }}'
+  with_items:
+        - 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDlkB3k8mgiXgHWnH1Y8I0xxiGKGjsGehc81VlqlGZ/MxWcbZnXa1drkefda/tmhqlb9+ka0ffZ9i1pvfzHdHmeQLVqEiuh1smwusgAuHkFXEgjb4V797hPA7tc5ipJ/f1/PAxFlg+640d3HmVcaFaruMNJEfTyqZHboS60A/vwlKko3EB1ZCU1iCo7QE9FfkrnrkcMIYotowlbZot0Sa2fHPrtWSQf9uqPX3UYJyLFhcfSnHYS1ODLaiBdKhhNabtc6zHq9AzpqFF9OXIVhhhwSoYSfYGaJGiWx762lscHm1nPE2hdJHA5pfH1U4rZaVCMHp+2HPwYvMTYYBMJMPmr root@ops'
+  tags:
+        - ops-root-key

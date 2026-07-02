@@ -1,0 +1,33 @@
+---
+- name: upload certs and get certificate key
+  shell: kubeadm init phase upload-certs --upload-certs 2>/dev/null | tail -1
+  register: cert_key
+  changed_when: false
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+
+- name: get control-plane join command
+  shell: kubeadm token create --print-join-command --certificate-key {{ cert_key.stdout | trim }}
+  register: master_join
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+
+- name: get worker join command
+  shell: kubeadm token create --print-join-command
+  register: node_join
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+
+- name: create master join shell on install node
+  copy:
+    content: "{{ master_join.stdout }}\n"
+    dest: "{{ deploy_tmp_k8s }}/master.sh"
+    mode: '0755'
+  delegate_to: "{{ groups['install'][0] }}"
+
+- name: create node join shell on install node
+  copy:
+    content: "{{ node_join.stdout }}\n"
+    dest: "{{ deploy_tmp_k8s }}/node.sh"
+    mode: '0755'
+  delegate_to: "{{ groups['install'][0] }}"

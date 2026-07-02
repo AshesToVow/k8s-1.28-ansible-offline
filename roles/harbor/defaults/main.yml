@@ -1,0 +1,6 @@
+---
+harbor_cert_files:
+  - ca.crt
+  - ca.key
+  - "{{ domain_name }}.crt"
+  - "{{ domain_name }}.key"

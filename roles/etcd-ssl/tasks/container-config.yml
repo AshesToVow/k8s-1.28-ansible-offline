@@ -1,0 +1,6 @@
+- name: render kubeadm-config-container.yaml
+  template:
+    src: kubeadm-config-container.yaml
+    dest: "{{ deploy_tmp_k8s }}/kubeadm-config-container.yaml"
+    mode: '0644'
+  when: etcd_install_mode | default('container') == 'container'

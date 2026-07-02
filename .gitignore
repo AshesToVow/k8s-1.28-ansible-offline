@@ -1,0 +1,32 @@
+# Ansible 运行产物（install 节点上的 deploy_tmp 同步副本，不参与部署）
+tmp/
+.gfacts_cache/
+ansible.log
+*.retry
+
+# 敏感文件（勿提交）
+group_vars/all/vault.yml
+id_rsa
+id_rsa.pub
+*.pem
+*.key
+
+# 当前使用的 inventory（含密码，使用模板 hosts_* 即可）
+hosts
+
+# 离线大包（Gitee 单文件体积限制；仓库仅收录 Ansible 代码，见 Readme §0.2）
+roles/*/files/*.tar
+roles/*/files/*.tar.gz
+roles/*/files/*.tgz
+roles/*/files/*.rpm
+roles/add-on/files/calicoctl
+roles/kube-bin/files/kube/
+roles/kube-bin/files/kube*.tar.gz
+roles/kube-bin/files/kubeadm
+roles/kube-bin/files/kubectl
+roles/kube-bin/files/kubelet
+roles/containerd/files/**/*.tar.gz
+roles/docker-ce/files/**/*
+roles/harbor/files/**
+roles/haproxy/files/*.rpm
+roles/add-cniPlugin-on/files/*.tgz

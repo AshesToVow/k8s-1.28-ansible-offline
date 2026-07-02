@@ -1,0 +1,27 @@
+---
+- name: load ipvs kernel modules
+  modprobe:
+    name: "{{ item }}"
+    state: present
+  loop:
+    - ip_vs
+    - ip_vs_rr
+    - ip_vs_wrr
+    - ip_vs_sh
+    - nf_conntrack
+  ignore_errors: true
+
+- name: persist ipvs kernel modules
+  copy:
+    dest: /etc/modules-load.d/k8s-ipvs.conf
+    content: |
+      ip_vs
+      ip_vs_rr
+      ip_vs_wrr
+      ip_vs_sh
+      nf_conntrack
+    mode: '0644'
+
+- name: ensure ipvs module loaded
+  shell: lsmod | grep -q '^ip_vs '
+  changed_when: false

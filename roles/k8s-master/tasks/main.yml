@@ -1,0 +1,99 @@
+---
+- name: build effective master image lists
+  set_fact:
+    effective_master_image_tars: >-
+      {{ master_image_tars if (install_ingress | default(true) | bool)
+         else (master_image_tars | reject('search', 'controller') | list) }}
+    effective_master_harbor_push: >-
+      {{ master_harbor_push if (install_ingress | default(true) | bool)
+         else (master_harbor_push | rejectattr('match', 'equalto', 'controller') | list) }}
+
+- name: wait for Harbor API to be ready
+  uri:
+    url: "https://{{ domain_name }}/api/v2.0/health"
+    method: GET
+    user: "{{ harbor_user }}"
+    password: "{{ harbor_pwd }}"
+    ca_path: "{{ containerd_harbor_ca_path }}"
+    status_code: 200
+  register: harbor_health
+  until: harbor_health.status == 200
+  retries: 30
+  delay: 10
+  run_once: true
+
+- name: copy images
+  copy:
+    src: "{{ item }}"
+    dest: /root/images/
+  with_items: "{{ effective_master_image_tars + master_extra_files }}"
+
+- name: load image if not already imported
+  shell: |
+    set -e
+    PATTERN=$(echo "{{ item }}" | sed 's/\.tar$//' | sed 's/\.v/:/')
+    if ctr images ls -q | grep -qiF "$(echo "$PATTERN" | cut -d: -f1)"; then
+      echo "skip import: {{ item }}"
+      exit 0
+    fi
+    ctr image import "/root/images/{{ item }}"
+  args:
+    executable: /bin/bash
+  loop: "{{ effective_master_image_tars }}"
+  register: image_import
+  changed_when: "'skip import' not in image_import.stdout"
+
+- name: Check harbor project exists
+  uri:
+    url: "https://{{ domain_name }}/api/v2.0/projects/{{ project_name }}"
+    method: GET
+    user: "{{ harbor_user }}"
+    password: "{{ harbor_pwd }}"
+    ca_path: "{{ containerd_harbor_ca_path }}"
+    status_code: [200, 404]
+  register: harbor_project
+  run_once: true
+
+- name: Create a new project in Harbor
+  uri:
+    url: "https://{{ domain_name }}/api/v2.0/projects"
+    method: POST
+    user: "{{ harbor_user }}"
+    password: "{{ harbor_pwd }}"
+    ca_path: "{{ containerd_harbor_ca_path }}"
+    status_code: [201, 409]
+    body_format: json
+    body:
+      project_name: "{{ project_name }}"
+      metadata:
+        public: "{{ 'true' if harbor_project_public | default(true) | bool else 'false' }}"
+      storage_limit: -1
+  run_once: true
+  when: harbor_project.status == 404
+
+- name: Tag and push images to Harbor registry
+  include_tasks: harbor-push.yml
+  loop: "{{ effective_master_harbor_push }}"
+  loop_control:
+    loop_var: push_item
+  run_once: true
+
+- name: install bash-completion
+  shell: rpm -q bash-completion >/dev/null 2>&1 || rpm -ivh /root/images/bash-completion-2.10-1.ky10.noarch.rpm
+  args:
+    executable: /bin/bash
+  register: bash_completion_install
+  changed_when: bash_completion_install.rc == 0 and 'install' in bash_completion_install.stdout | default('')
+  failed_when: bash_completion_install.rc != 0
+
+- name: set profile
+  lineinfile:
+    dest: /root/.bashrc
+    line: 'source <(kubectl completion bash)'
+    create: yes
+  notify: reload bashrc
+
+- name: delete tmp file
+  file:
+    state: absent
+    path: /root/images/

@@ -1,0 +1,77 @@
+---
+- name: add directory
+  file:
+    path: "{{ etcd_local_dataDir }}/{{ item }}"
+    state: directory
+  with_items:
+    - ssl
+    - conf
+    - data
+
+- name: copy bin file
+  copy:
+    src: "{{ item }}"
+    dest: /bin
+    mode: '0755'
+  with_items:
+    - etcd
+    - etcdctl
+
+- name: copy file
+  template:
+    src: "{{ item }}"
+    dest: /usr/lib/systemd/system/
+    mode: '0644'
+  with_items:
+    - etcd.service
+
+- name: fetch etcd SSL files from install node
+  slurp:
+    src: "{{ deploy_tmp_etcd }}/{{ etcd_ssl_file }}"
+  register: etcd_ssl_slurp
+  loop:
+    - ca.pem
+    - server-key.pem
+    - server.pem
+  loop_control:
+    loop_var: etcd_ssl_file
+  delegate_to: "{{ groups['install'][0] }}"
+  run_once: true
+
+- name: install etcd SSL files
+  copy:
+    content: "{{ item.content | b64decode }}"
+    dest: "{{ etcd_local_dataDir }}/ssl/{{ item.etcd_ssl_file }}"
+    mode: "{{ '0600' if item.etcd_ssl_file.endswith('-key.pem') else '0644' }}"
+  loop: "{{ etcd_ssl_slurp.results }}"
+  loop_control:
+    label: "{{ item.etcd_ssl_file }}"
+  when: item.content is defined
+  notify: restart etcd
+
+- name: fetch etcd config from install node
+  slurp:
+    src: "{{ deploy_tmp_etcd }}/{{ etcdname }}"
+  delegate_to: "{{ groups['install'][0] }}"
+  register: etcd_conf_slurp
+
+- name: install etcd config
+  copy:
+    content: "{{ etcd_conf_slurp.content | b64decode }}"
+    dest: "{{ etcd_local_dataDir }}/conf/etcd"
+    mode: '0644'
+
+- name: start service
+  service:
+    name: "{{ item }}"
+    state: started
+    enabled: yes
+  with_items:
+    - etcd
+
+- name: wait for etcd to be ready
+  wait_for:
+    host: 127.0.0.1
+    port: 2379
+    delay: 5
+    timeout: 120

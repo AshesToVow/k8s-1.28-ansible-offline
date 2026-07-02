@@ -1,0 +1,15 @@
+---
+# kubernetes_version 见 group_vars/all/vars.yml
+# 离线 kube RPM 包（systemd/unit 等），文件名随 kubernetes_version 变化
+kube_bin_tar: "kube{{ kubernetes_version }}.tar.gz"
+
+# 覆盖 RPM 中的客户端二进制，须与 kubernetes_version 一致
+kube_bin_files:
+  - kubeadm
+  - kubectl
+  - kubelet
+
+kube_bin_version_cmds:
+  kubeadm: kubeadm version -o short
+  kubectl: kubectl version --client -o short
+  kubelet: kubelet --version

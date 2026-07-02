@@ -1,0 +1,81 @@
+---
+# Ansible 部署根目录（解压后的 k8s 目录绝对路径）
+deploy_base_dir: /export/ops/k8s
+
+# Ansible 项目根目录（playbook 位于 playbook/ 子目录；preflight 离线包检查使用）
+project_root: "{{ playbook_dir }}/.."
+
+# 子目录（一般无需修改）
+deploy_tmp_k8s: "{{ deploy_base_dir }}/tmp/k8s"
+deploy_tmp_harbor: "{{ deploy_base_dir }}/tmp/harbor"
+deploy_tmp_etcd: "{{ deploy_base_dir }}/tmp/etcd"
+
+# containerd（离线包需放到 roles/containerd/files/containerd/ 下）
+containerd_version: "1.7.22"
+# 数据根目录，可在 inventory [all:vars] 覆盖（建议与 mount_dir 一致的大盘路径）
+containerd_root: "/export/containerd"
+
+# Kubernetes 集群版本（须与离线镜像 tag、kube-bin 二进制及 kube{{ kubernetes_version }}.tar.gz 内 RPM 一致）
+kubernetes_version: "1.28.15"
+
+# kube-proxy 模式：iptables | ipvs（生产推荐 ipvs；须节点加载 ip_vs 内核模块）
+kube_proxy_mode: ipvs
+# ipvs 模式调度算法：rr | wrr | lc | wlc | lblc | lblcr | dh | sh | sed | nq
+kube_proxy_ipvs_scheduler: rr
+# kube-proxy ipvs strictARP：Ingress/LB 场景建议 true
+kube_proxy_ipvs_strict_arp: true
+
+# kubelet 系统/集群资源预留（enable_resource_allocatable=false 可关闭）
+enable_resource_allocatable: true
+kube_reserved_cpu: 500m
+kube_reserved_memory: 2Gi
+kube_reserved_ephemeral_storage: 5Gi
+system_reserved_cpu: 600m
+system_reserved_memory: 1Gi
+system_reserved_ephemeral_storage: 10Gi
+
+# Calico / Operator 版本（Operator v1.29.3 默认拉取 Calico v3.25.0，tag 须一致）
+calico_version: "v3.25.0"
+calico_operator_version: "v1.29.3"
+
+# CNI plugins 离线包版本
+cni_plugins_version: "v1.6.2"
+
+# ingress-nginx controller 版本
+ingress_nginx_version: "v1.9.6"
+
+# Harbor 证书：设为 true 时删除旧证书并重新生成（首次部署或修改 domain_name 后设为 true，完成后改回 false）
+harbor_force_regenerate_certs: false
+
+# preflight 最低要求
+preflight_min_memory_mb: 2048
+preflight_min_vcpus: 2
+
+# Master 是否允许调度业务 Pod（true 时 kubeadm 去掉 control-plane 污点）
+k8s_master_schedulable: false
+
+# Addon 开关（false 时跳过对应 Harbor push 与 kubectl apply）
+install_metrics: true
+install_ingress: true
+install_nfs: true
+
+# Harbor 项目是否公开（false=私有，需 containerd auth + imagePullSecrets）
+harbor_project_public: true
+harbor_image_pull_secret_name: harbor-registry
+harbor_image_pull_secret_email: admin@harbor.local
+
+# CoreDNS 副本数（HA 建议 2+，单 Master 可设为 1）
+coredns_replicas: 2
+
+# 可选：独立 ops-dns（集群内自定义 DNS，默认关闭）
+install_ops_dns: false
+ops_dns_namespace: ops
+# 须在 service_cidr 内且未被占用（默认 10.96.0.0/12 下固定 IP）
+ops_dns_service_cluster_ip: "10.96.0.20"
+ops_dns_replicas: 1
+# hosts 插件静态解析，示例: [{ ip: "192.168.1.10", hostname: "app.example.local" }]
+ops_dns_hosts: []
+
+# kubeadm init 阶段 bootstrap token（仅写入 kubeadm 配置；worker join 由 kubeadm token create 动态生成，与此无关）
+# 首次 init 前可改；集群已建后改此值不影响现有 join 脚本。生产环境建议 vault 覆盖。
+kubeadm_bootstrap_token: "abcdef.0123456789abcdef"

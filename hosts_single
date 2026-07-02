@@ -1,0 +1,62 @@
+[all_hosts]
+#如果没有指定export_disk和mount_dir变量，则对应的服务器会跳过磁盘挂载
+192.168.56.100 hostname=ops.deploy.local         ansible_ssh_user=root   ansible_ssh_pass="WXd983959"
+192.168.56.101 hostname=k8s-master.deploy.local  ansible_ssh_user=root   ansible_ssh_pass="WXd983959" export_disk=/dev/vdb  mount_dir=/export
+192.168.56.102 hostname=k8s-node.deploy.local    ansible_ssh_user=root   ansible_ssh_pass="WXd983959" export_disk=/dev/vdb  mount_dir=/export
+[k8s_master]
+192.168.56.101
+[k8s_node]
+192.168.56.102
+[install]
+192.168.56.100
+[harbor]
+192.168.56.101
+[all:vars]
+#harbor相关变量
+domain_name=harbor.deploy.local
+project_name=registry
+harbor_user=admin
+harbor_pwd={{ vault_harbor_pwd | default('nRt87ccD&H*T%4WG') }}
+#nfs相关变量
+# nfs_use_local=true 时自动使用 k8s_master 首个节点 IP，无需改 nfs_server
+nfs_use_local=true
+nfs_server=192.168.56.101
+nfs_path=/export/nfs
+nfs_client_cidr=192.168.56.0/24
+#calico相关变量
+#当为true时，安装calico 不安装flannel，反之则安装flannel
+install_calico=true
+#指定calico的两种安装方式，一种是operator, 一种是manifests 
+install_calico_method=operator
+#calico.yaml中指定calico网络模式
+#指定网卡名称
+interface=ens33
+#设置calico网络模式 支持设置vxlan,IPIP
+calico_net_mode=vxlan
+#k8s相关变量
+# containerd 数据目录（建议与 mount_dir 同盘）
+containerd_root=/export/containerd
+# Calico 镜像 tag（须与 calico_operator_version 内置版本一致，Operator v1.29.3 对应 v3.25.0）
+calico_version=v3.25.0
+# Master 是否调度业务 Pod（false=默认污点，true=单节点 all-in-one 时可设 true）
+k8s_master_schedulable=false
+# Addon 开关（false 跳过对应组件）
+# install_metrics=true
+# install_ingress=true
+# install_nfs=true
+# harbor_project_public=false       # 私有 Harbor（自动 containerd auth + imagePullSecret）
+# install_ops_dns=false             # 可选独立 ops-dns（自定义 hosts 解析）
+# ops_dns_service_cluster_ip=10.96.0.20
+# ops_dns_hosts=[{ip: "192.168.1.10", hostname: "app.example.local"}]
+# CoreDNS 副本数（单 Master 建议 1，HA 建议 2+）
+# coredns_replicas=1
+# kubeadm init bootstrap token（可选覆盖 vars.yml 默认值；join 脚本不读此变量）
+# kubeadm_bootstrap_token=abcdef.0123456789abcdef
+etcd_local_dataDir=/export/etcd
+#k8s初始化默认的pod网段，不建议修改
+pod_cidr=10.244.0.0/16
+service_cidr=10.96.0.0/12
+# kube-proxy 模式：iptables | ipvs（默认 ipvs，见 group_vars/all/vars.yml）
+# kube_proxy_mode=ipvs
+# kube_proxy_ipvs_scheduler=rr
+# kube_proxy_ipvs_strict_arp=true

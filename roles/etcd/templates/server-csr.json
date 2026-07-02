@@ -1,0 +1,21 @@
+{
+    "CN": "etcd",
+    "hosts": [
+    "127.0.0.1",
+    "{{ip_etcd1}}",
+    "{{ip_etcd2}}",
+    "{{ip_etcd3}}",
+    "{{hostname_etcd1}}",
+    "{{hostname_etcd2}}",
+    "{{hostname_etcd3}}"
+    ], 
+    "names": [
+        {
+            "C": "CN",
+            "ST": "BeiJing",
+            "L": "BeiJing",
+            "O":"jdcity.com",
+            "CN":"ops.jdcity.com"
+        }
+    ]
+}

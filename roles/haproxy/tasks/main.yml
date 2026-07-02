@@ -1,0 +1,52 @@
+---
+- name: hosts set
+  lineinfile:
+    path: /etc/hosts
+    state: present
+    regexp: '(\s|^){{ item.split()[1] | regex_escape() }}(\s|$)'
+    line: '{{ item }}'
+  with_items:
+    - "{{ k8s_master1_ip }}  {{ k8s_master1_hostname }}"
+    - "{{ k8s_master2_ip }}  {{ k8s_master2_hostname }}"
+    - "{{ k8s_master3_ip }}  {{ k8s_master3_hostname }}"
+
+#centos安装使用
+# - name: copy haproxy rpm
+#   copy:
+#     src: haproxy-1.5.18-9.el7.x86_64.rpm
+#     dest: /root
+# - name: install haproyx dependencies
+#   shell: rpm -ivh /root/haproxy-1.5.18-9.el7.x86_64.rpm
+#   ignore_errors: true
+
+- name: copy haproxy rpm
+  copy:
+    src: "{{ item }}"
+    dest: /root
+  with_items:
+    - haproxy-2.2.16-7.ky10.x86_64.rpm
+    - haproxy-help-2.2.16-7.ky10.noarch.rpm
+
+- name: install haproxy help package
+  shell: rpm -ivh /root/haproxy-help-2.2.16-7.ky10.noarch.rpm
+  args:
+    creates: /usr/share/doc/haproxy/help
+
+- name: install haproxy package
+  shell: rpm -ivh /root/haproxy-2.2.16-7.ky10.x86_64.rpm
+  args:
+    creates: /usr/sbin/haproxy
+  
+- name: copy haproxy.cfg
+  template:
+    src: haproxy.cfg
+    dest: /etc/haproxy/haproxy.cfg
+
+- name: start service
+  service:
+        name: '{{ item }}'
+        state: started
+        enabled: yes
+  with_items:
+        - haproxy
+

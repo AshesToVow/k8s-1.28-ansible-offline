@@ -1,0 +1,41 @@
+---
+- stat:
+    path: "/etc/docker/daemon.json"
+  register: docker_daemon_json
+
+- name: copy docker-ce file
+  unarchive:
+    src: docker-ce-19.03.13.tar.gz
+    dest: /root
+  when: not docker_daemon_json.stat.exists
+
+- name: install docker-ce
+  command: chdir=/root/docker sh install.sh
+  when: not docker_daemon_json.stat.exists
+
+- name: ensure docker config directory
+  file:
+    path: /etc/docker
+    state: directory
+    mode: '0755'
+
+- name: render docker daemon.json
+  template:
+    src: daemon.json.j2
+    dest: /etc/docker/daemon.json
+    mode: '0644'
+  notify: restart docker
+
+- name: flush handlers
+  meta: flush_handlers
+
+- name: ensure docker is running
+  systemd:
+    name: docker
+    state: started
+    enabled: yes
+
+- name: delete tmp file
+  file:
+    state: absent
+    path: /root/docker

@@ -1,0 +1,24 @@
+[Unit]
+Description=Etcd Server
+After=network.target
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+WorkingDirectory={{etcd_local_dataDir}}/data/
+EnvironmentFile=-{{etcd_local_dataDir}}/conf/etcd
+#User=etcd
+# set GOMAXPROCS to number of processors
+ExecStart=/bin/etcd \
+--cert-file={{etcd_local_dataDir}}ssl/server.pem \
+--key-file={{etcd_local_dataDir}}/ssl/server-key.pem \
+--peer-cert-file={{etcd_local_dataDir}}/ssl/server.pem \
+--peer-key-file={{etcd_local_dataDir}}/ssl/server-key.pem \
+--trusted-ca-file={{etcd_local_dataDir}}/ssl/ca.pem \
+--peer-trusted-ca-file={{etcd_local_dataDir}}ssl/ca.pem
+Restart=on-failure
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,25 @@
+[nodes]
+10.241.241.140 hostname=k8s-node-add.deploy.local ansible_ssh_user=root ansible_ssh_pass="passwd" export_disk=/dev/vdb mount_dir=/export
+
+[install]
+10.241.241.137 hostname=ops.deploy.local ansible_ssh_user=root ansible_ssh_pass="passwd"
+
+[master]
+10.241.241.137 hostname=k8s-master1.deploy.local ansible_ssh_user=root ansible_ssh_pass="passwd"
+
+# 以下 [all:vars] 须与主集群 inventory 保持一致（至少 domain_name / harbor 凭据 / 网络变量）
+[all:vars]
+domain_name=harbor.deploy.local
+project_name=registry
+harbor_user=admin
+harbor_pwd={{ vault_harbor_pwd | default('nRt87ccD&H*T%4WG') }}
+interface=ens33
+containerd_root=/export/containerd
+pod_cidr=10.244.0.0/16
+service_cidr=10.96.0.0/12
+# 扩容时若 inventory 无 [harbor] 组，可指定 Harbor IP 用于 /etc/hosts
+# harbor_hosts_ip=10.241.241.137
+# HA 扩容时取消注释并填写 VIP 相关变量
+# lb=10.241.241.19
+# k8s_vip_domain=k8s-api.deploy.local
+# isdomain=true

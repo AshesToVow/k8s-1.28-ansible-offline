@@ -1,0 +1,36 @@
+---
+node_image_tars:
+  - coredns.v1.10.1.tar
+  - flannel.v0.25.1.tar
+  - flannel-cni-plugin.v1.4.0-flannel1.tar
+  - kube-proxy.v1.28.15.tar
+  - kube-rbac-proxy.v0.18.0.tar
+  - kube-state-metrics.v2.9.2.tar
+  - kube-webhook-certgen.v1.4.4.tar
+  - metrics-server.v0.7.2.tar
+  - node-exporter.v1.8.2.tar
+  - pause.v3.9.tar
+  - nfs-subdir-external-provisioner.v4.0.2.tar
+  - cni.v3.25.1.tar
+  - node.v3.25.1.tar
+  - operator.v1.29.3.tar
+  - pod2daemon-flexvol.v3.25.1.tar
+  - kube-controllers.v3.25.1.tar
+
+node_harbor_push:
+  - { match: "coredns", name: "coredns:v1.10.1" }
+  - { match: "flannel-cni-plugin", name: "flannel-cni-plugin:v1.4.0-flannel1" }
+  - { match: "flannel:", name: "flannel:v0.25.1" }
+  - { match: "kube-proxy", name: "kube-proxy:v{{ kubernetes_version }}" }
+  - { match: "kube-rbac-proxy", name: "kube-rbac-proxy:v0.18.0" }
+  - { match: "kube-state-metrics", name: "kube-state-metrics:v2.9.2" }
+  - { match: "kube-webhook-certgen", name: "kube-webhook-certgen:v1.4.4" }
+  - { match: "metrics-server", name: "metrics-server:v0.7.2" }
+  - { match: "node-exporter", name: "node-exporter:v1.8.2" }
+  - { match: "pause:", name: "pause:3.9" }
+  - { match: "nfs-subdir-external-provisioner", name: "nfs-subdir-external-provisioner:v4.0.2" }
+  - { match: "calico/cni", name: "cni:{{ calico_version }}" }
+  - { match: "calico/node", name: "node:{{ calico_version }}" }
+  - { match: "tigera/operator", name: "operator:{{ calico_operator_version }}" }
+  - { match: "pod2daemon-flexvol", name: "pod2daemon-flexvol:{{ calico_version }}" }
+  - { match: "calico/kube-controllers", name: "kube-controllers:{{ calico_version }}" }

@@ -1,0 +1,128 @@
+---
+- name: change api port limit
+  lineinfile:
+    path: /etc/kubernetes/manifests/kube-apiserver.yaml
+    regexp: '^\s*- --service-node-port-range='
+    line: '    - --service-node-port-range=1-65535'
+    state: present
+
+- name: wait for apiserver after manifest change
+  wait_for:
+    host: 127.0.0.1
+    port: 6443
+    delay: 3
+    timeout: 120
+
+- name: change controller-manager bind address
+  lineinfile:
+    path: /etc/kubernetes/manifests/kube-controller-manager.yaml
+    regexp: '^\s*- --bind-address='
+    line: '    - --bind-address=0.0.0.0'
+    state: present
+
+- name: wait for controller-manager metrics
+  wait_for:
+    host: 127.0.0.1
+    port: 10257
+    delay: 3
+    timeout: 120
+
+- name: delete controller-manager port flag
+  lineinfile:
+    path: /etc/kubernetes/manifests/kube-controller-manager.yaml
+    regexp: '^\s*- --port=0'
+    state: absent
+
+- name: wait for controller-manager after port change
+  wait_for:
+    host: 127.0.0.1
+    port: 10257
+    delay: 3
+    timeout: 120
+
+- name: add node cidr allocation (Flannel only)
+  lineinfile:
+    path: /etc/kubernetes/manifests/kube-controller-manager.yaml
+    regexp: '^\s*- --allocate-node-cidrs='
+    line: '    - --allocate-node-cidrs=true'
+    state: present
+  when: not install_calico | default(true) | bool
+
+- name: add cluster pod cidr (Flannel only)
+  lineinfile:
+    path: /etc/kubernetes/manifests/kube-controller-manager.yaml
+    regexp: '^\s*- --cluster-cidr='
+    line: '    - --cluster-cidr={{ pod_cidr }}'
+    state: present
+  when: not install_calico | default(true) | bool
+
+- name: wait for controller-manager after cidr flags
+  wait_for:
+    host: 127.0.0.1
+    port: 10257
+    delay: 3
+    timeout: 120
+  when: not install_calico | default(true) | bool
+
+- name: change scheduler bind address
+  lineinfile:
+    path: /etc/kubernetes/manifests/kube-scheduler.yaml
+    regexp: '^\s*- --bind-address='
+    line: '    - --bind-address=0.0.0.0'
+    state: present
+
+- name: wait for scheduler metrics
+  wait_for:
+    host: 127.0.0.1
+    port: 10259
+    delay: 3
+    timeout: 120
+
+- name: delete scheduler port flag
+  lineinfile:
+    path: /etc/kubernetes/manifests/kube-scheduler.yaml
+    regexp: '^\s*- --port=0'
+    state: absent
+
+- name: wait for scheduler after port change
+  wait_for:
+    host: 127.0.0.1
+    port: 10259
+    delay: 3
+    timeout: 120
+
+- name: ensure manifest staging directory
+  file:
+    path: /root/sshm
+    state: directory
+    mode: '0755'
+
+- name: read kube-proxy kubeconfig from cluster
+  shell: kubectl get configmap kube-proxy -n kube-system -o jsonpath='{.data.kubeconfig\.conf}'
+  register: kube_proxy_kubeconfig_raw
+  changed_when: false
+  failed_when: kube_proxy_kubeconfig_raw.rc != 0
+
+- name: template kube-proxy configmap yaml
+  template:
+    src: kube-proxy-configmap.yaml.j2
+    dest: /root/sshm/kube-proxy-configmap.yaml
+    mode: '0644'
+  vars:
+    kube_proxy_kubeconfig_content: "{{ kube_proxy_kubeconfig_raw.stdout }}"
+
+- name: apply kube-proxy configmap
+  command: kubectl apply -f /root/sshm/kube-proxy-configmap.yaml
+  register: kube_proxy_cm_apply
+  changed_when: >-
+    'configured' in kube_proxy_cm_apply.stdout or
+    'created' in kube_proxy_cm_apply.stdout
+
+- name: restart kube-proxy when configmap changed
+  shell: kubectl rollout restart daemonset/kube-proxy -n kube-system
+  when: kube_proxy_cm_apply is changed
+
+- name: wait for kube-proxy daemonset ready
+  shell: kubectl rollout status daemonset/kube-proxy -n kube-system --timeout=300s
+  when: kube_proxy_cm_apply is changed
+  changed_when: false

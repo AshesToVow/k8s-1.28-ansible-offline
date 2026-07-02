@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kube-proxy
+  namespace: kube-system
+  labels:
+    k8s-app: kube-proxy
+data:
+  config.conf: |
+{% filter indent(4, first=True) %}
+{% include 'kube-proxy-config.conf.j2' %}
+{% endfilter %}
+  kubeconfig.conf: |
+{{ kube_proxy_kubeconfig_content | indent(4, first=True) }}

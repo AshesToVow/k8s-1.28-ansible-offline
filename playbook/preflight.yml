@@ -1,0 +1,6 @@
+---
+- name: Preflight checks
+  hosts: all_hosts
+  gather_facts: yes
+  roles:
+    - { role: preflight }

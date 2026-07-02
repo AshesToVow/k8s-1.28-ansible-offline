@@ -1,0 +1,26 @@
+---
+- name: push image to Harbor if not present
+  shell: |
+    set -e
+    REPO="{{ push_item.name.split(':')[0] }}"
+    TAG="{{ push_item.name.split(':')[1] }}"
+    DST="{{ domain_name }}/{{ project_name }}/{{ push_item.name }}"
+    HTTP=$(curl -sk -o /dev/null -w '%{http_code}' \
+      -u "{{ harbor_user }}:{{ harbor_pwd }}" \
+      -H "Accept: application/vnd.docker.distribution.manifest.v2+json" \
+      "https://{{ domain_name }}/v2/{{ project_name }}/${REPO}/manifests/${TAG}" || echo "000")
+    if [ "$HTTP" = "200" ]; then
+      echo "skip: ${DST} already in Harbor"
+      exit 0
+    fi
+    SRC=$(ctr images ls -q | grep -F "{{ push_item.match }}" | head -1)
+    if [ -z "$SRC" ]; then
+      echo "image not found for pattern {{ push_item.match }}" >&2
+      exit 1
+    fi
+    ctr image tag "$SRC" "$DST"
+    ctr image push --user "{{ harbor_user }}:{{ harbor_pwd }}" "$DST"
+  args:
+    executable: /bin/bash
+  register: harbor_push_result
+  changed_when: "'skip:' not in harbor_push_result.stdout"

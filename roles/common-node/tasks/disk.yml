@@ -1,0 +1,25 @@
+---
+- name: Create a xfs filesystem on vdb
+  filesystem:
+    fstype: xfs
+    dev: "{{ export_disk }}"
+  when: 
+    - export_disk is defined
+    - mount_dir is defined
+- name: get uuid
+  shell: "blkid -s UUID {{ export_disk }} | awk -F '\"' '{print $2}'"
+  register: uuid
+  when:
+    - export_disk is defined
+    - mount_dir is defined
+
+- name: mount up 
+  mount:
+    path: /export
+    src: "UUID={{ uuid.stdout }}"
+    fstype: xfs
+    opts: "defaults"
+    state: mounted
+  when:
+    - export_disk is defined
+    - mount_dir is defined

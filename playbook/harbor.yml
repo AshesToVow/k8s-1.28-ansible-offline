@@ -1,0 +1,30 @@
+---
+- name: Preflight checks
+  hosts: harbor,install
+  gather_facts: yes
+  tags: [preflight, always]
+  roles:
+    - { role: preflight }
+
+- name: Initialization deploy directories
+  hosts: install
+  tags: [base, always]
+  roles:
+    - { role: install }
+
+- name: Initialization common module
+  hosts: harbor
+  roles:
+    - { role: common-node }
+    - { role: docker-ce }
+    - { role: docker-compose }
+
+- name: Create harbor ssl
+  hosts: install
+  roles:
+    - { role: harbor-ssl }
+
+- name: Install harbor
+  hosts: harbor
+  roles:
+    - { role: harbor }

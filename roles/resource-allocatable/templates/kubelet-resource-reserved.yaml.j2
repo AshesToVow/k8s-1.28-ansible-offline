@@ -1,0 +1,14 @@
+enforceNodeAllocatable:
+  - pods
+  - kube-reserved
+  - system-reserved
+kubeReserved:
+  cpu: {{ kube_reserved_cpu | default('500m') }}
+  memory: {{ kube_reserved_memory | default('2Gi') }}
+  ephemeral-storage: {{ kube_reserved_ephemeral_storage | default('5Gi') }}
+systemReserved:
+  cpu: {{ system_reserved_cpu | default('600m') }}
+  memory: {{ system_reserved_memory | default('1Gi') }}
+  ephemeral-storage: {{ system_reserved_ephemeral_storage | default('10Gi') }}
+systemReservedCgroup: /system.slice
+kubeReservedCgroup: /kubelet.slice

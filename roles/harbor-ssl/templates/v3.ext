@@ -1,0 +1,11 @@
+authorityKeyIdentifier=keyid,issuer
+basicConstraints=CA:FALSE
+keyUsage = digitalSignature, nonRepudiation, keyEncipherment, dataEncipherment
+extendedKeyUsage = serverAuth
+subjectAltName = @alt_names
+
+[alt_names]
+DNS.1 = {{ domain_name }}
+{% if groups['harbor'] is defined and groups['harbor'] | length > 0 %}
+IP.1 = {{ groups['harbor'][0] }}
+{% endif %}

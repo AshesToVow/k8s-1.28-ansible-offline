@@ -1,0 +1,7 @@
+---
+
+- name: add /etc/hosts
+  lineinfile:
+    dest: /etc/hosts
+    line: "{{ lb }} {{ k8s_vip_domain }} "
+  when: isdomain | bool

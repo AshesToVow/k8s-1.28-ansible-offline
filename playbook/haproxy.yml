@@ -1,0 +1,10 @@
+---
+- name: Initialization common module
+  hosts: haproxy
+  roles:
+        - { role: common-node }
+
+- name: Install haproxy
+  hosts: haproxy
+  roles:
+        - { role: haproxy }

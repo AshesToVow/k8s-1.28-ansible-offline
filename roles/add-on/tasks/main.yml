@@ -1,0 +1,276 @@
+---
+- name: copy calicoctl
+  copy:
+    src: calicoctl
+    dest: /root/sshm/
+  when: install_calico | default(true) | bool
+  tags: [addon, calico]
+
+- name: 渲染 Harbor imagePullSecret
+  template:
+    src: harbor-image-pull-secrets.yaml.j2
+    dest: /root/sshm/harbor-image-pull-secrets.yaml
+  when: not harbor_project_public | default(true) | bool
+  tags: [addon, harbor]
+
+- name: 部署 Harbor imagePullSecret
+  command: kubectl apply -f /root/sshm/harbor-image-pull-secrets.yaml
+  when: not harbor_project_public | default(true) | bool
+  tags: [addon, harbor]
+
+- name: patch kube-system serviceaccounts for harbor pull
+  shell:
+    cmd: |
+      for sa in default coredns; do
+        kubectl patch serviceaccount "$sa" -n kube-system --type merge \
+          -p "{\"imagePullSecrets\":[{\"name\":\"{{ harbor_image_pull_secret_name | default('harbor-registry') }}\"}]}"
+      done
+  when: not harbor_project_public | default(true) | bool
+  tags: [addon, harbor]
+
+- name: 渲染网络 addon yaml
+  template:
+    src: "{{ item }}"
+    dest: "/root/sshm/{{ item | basename | regex_replace('.j2$', '') }}"
+  loop:
+    - kube-flannel.yaml.j2
+    - calico.yaml.j2
+    - tigera-operator.yaml.j2
+    - custom-resource.yaml.j2
+  tags: [addon, calico, network]
+
+- name: 渲染 metrics-server yaml
+  template:
+    src: metrics-server.yaml.j2
+    dest: /root/sshm/metrics-server.yaml
+  when: install_metrics | default(true) | bool
+  tags: [addon, metrics]
+
+- name: 渲染 ingress-nginx yaml
+  template:
+    src: ingress-nginx.yaml.j2
+    dest: /root/sshm/ingress-nginx.yaml
+  when: install_ingress | default(true) | bool
+  tags: [addon, ingress]
+
+- name: 渲染 nfs-client-provisioner yaml
+  template:
+    src: nfs-client-provisioner.yaml.j2
+    dest: /root/sshm/nfs-client-provisioner.yaml
+  when: install_nfs | default(true) | bool
+  tags: [addon, nfs-provisioner]
+
+- name: 渲染 ops-dns yaml
+  template:
+    src: ops-dns.yaml.j2
+    dest: /root/sshm/ops-dns.yaml
+  when: install_ops_dns | default(false) | bool
+  tags: [addon, ops-dns]
+
+- name: 清理和转换变量
+  block:
+    - name: 清理 Calico 方法变量
+      set_fact:
+        install_calico_method_clean: "{{ install_calico_method.split('#')[0] | trim }}"
+
+    - name: 转换 Calico 安装标志
+      set_fact:
+        install_calico_bool: "{{ install_calico | bool }}"
+
+    - name: 打印最终变量值
+      debug:
+        msg: |
+          install_calico: {{ install_calico_bool }}
+          install_calico_method: "{{ install_calico_method_clean }}"
+          install_metrics: {{ install_metrics | default(true) | bool }}
+          install_ingress: {{ install_ingress | default(true) | bool }}
+          install_nfs: {{ install_nfs | default(true) | bool }}
+          install_ops_dns: {{ install_ops_dns | default(false) | bool }}
+          harbor_project_public: {{ harbor_project_public | default(true) | bool }}
+          coredns_replicas: {{ coredns_replicas | default(2) }}
+          将部署 CNI: {{
+            'Flannel' if not install_calico_bool
+            else 'Calico Operator' if install_calico_method_clean == 'operator'
+            else 'Calico Manifests'
+          }}
+  tags: [addon, calico]
+
+- name: Deploy Kubernetes network plugin
+  block:
+    - name: 部署 Flannel 网络
+      command: kubectl apply -f /root/sshm/kube-flannel.yaml
+      when: not install_calico_bool
+      register: flannel_result
+
+    - name: 部署 Calico Operator
+      command: kubectl apply --server-side -f /root/sshm/tigera-operator.yaml
+      when:
+        - install_calico_bool
+        - install_calico_method_clean == "operator"
+      register: operator_result
+
+    - name: 部署 Calico 自定义资源
+      command: kubectl apply --server-side -f /root/sshm/custom-resource.yaml
+      when:
+        - install_calico_bool
+        - install_calico_method_clean == "operator"
+      register: crd_result
+
+    - name: 部署 Calico (Manifests)
+      command: kubectl apply -f /root/sshm/calico.yaml
+      when:
+        - install_calico_bool
+        - install_calico_method_clean == "manifests"
+      register: calico_result
+
+    - name: 等待 Flannel Pod 就绪
+      shell: kubectl wait --for=condition=ready pod -l app=flannel -n kube-system --timeout=300s
+      when: not install_calico_bool
+      register: flannel_wait
+      changed_when: false
+
+    - name: 等待 Calico Node Pod 就绪 (Manifests)
+      shell: kubectl wait --for=condition=ready pod -l k8s-app=calico-node -n kube-system --timeout=300s
+      when:
+        - install_calico_bool
+        - install_calico_method_clean == "manifests"
+      register: calico_wait
+      changed_when: false
+
+    - name: 等待 Calico Operator 就绪
+      shell: kubectl wait --for=condition=available deployment/tigera-operator -n tigera-operator --timeout=300s
+      when:
+        - install_calico_bool
+        - install_calico_method_clean == "operator"
+      register: operator_wait
+      changed_when: false
+
+    - name: 等待 Calico Node Pod 就绪 (Operator)
+      shell: kubectl wait --for=condition=ready pod -l k8s-app=calico-node -n calico-system --timeout=300s
+      when:
+        - install_calico_bool
+        - install_calico_method_clean == "operator"
+      register: calico_op_wait
+      changed_when: false
+
+  rescue:
+    - name: 记录网络部署失败
+      debug:
+        msg: |
+          网络插件部署失败!
+          尝试部署: {{
+            'Flannel' if not install_calico_bool
+            else 'Calico Operator' if install_calico_method_clean == 'operator'
+            else 'Calico Manifests'
+          }}
+          实际执行的任务: {{ ansible_failed_task.name }}
+    - name: 网络插件部署失败，终止 playbook
+      fail:
+        msg: "CNI 部署失败，已终止后续 addon 安装"
+  tags: [addon, calico, network]
+
+- name: deploy metrics-server
+  command: kubectl apply -f /root/sshm/metrics-server.yaml
+  register: metrics_apply
+  changed_when: "'configured' in metrics_apply.stdout or 'created' in metrics_apply.stdout"
+  when: install_metrics | default(true) | bool
+  tags: [addon, metrics]
+
+- name: deploy ingress-nginx
+  command: kubectl apply -f /root/sshm/ingress-nginx.yaml
+  register: ingress_apply
+  changed_when: "'configured' in ingress_apply.stdout or 'created' in ingress_apply.stdout"
+  when: install_ingress | default(true) | bool
+  tags: [addon, ingress]
+
+- name: deploy nfs-client-provisioner
+  command: kubectl apply -f /root/sshm/nfs-client-provisioner.yaml
+  register: nfs_apply
+  changed_when: "'configured' in nfs_apply.stdout or 'created' in nfs_apply.stdout"
+  when: install_nfs | default(true) | bool
+  tags: [addon, nfs-provisioner]
+
+- name: deploy ops-dns
+  command: kubectl apply -f /root/sshm/ops-dns.yaml
+  register: ops_dns_apply
+  changed_when: "'configured' in ops_dns_apply.stdout or 'created' in ops_dns_apply.stdout"
+  when: install_ops_dns | default(false) | bool
+  tags: [addon, ops-dns]
+
+- name: wait for ingress admission jobs
+  shell: |
+    kubectl wait --for=condition=complete job/ingress-nginx-admission-create -n ingress-nginx --timeout=300s
+    kubectl wait --for=condition=complete job/ingress-nginx-admission-patch -n ingress-nginx --timeout=300s
+  when: install_ingress | default(true) | bool
+  register: ingress_jobs_wait
+  changed_when: false
+  failed_when: false
+  tags: [addon, ingress]
+
+- name: wait for ingress controller available
+  shell: kubectl wait --for=condition=available deployment/ingress-nginx-controller -n ingress-nginx --timeout=300s
+  when: install_ingress | default(true) | bool
+  register: ingress_wait
+  changed_when: false
+  tags: [addon, ingress]
+
+- name: restart ingress-nginx when manifest changed
+  shell: kubectl delete pod -n ingress-nginx -l app.kubernetes.io/component=controller --ignore-not-found=true
+  when:
+    - install_ingress | default(true) | bool
+    - ingress_apply is changed
+  tags: [addon, ingress]
+
+- name: wait after ingress restart
+  shell: kubectl wait --for=condition=available deployment/ingress-nginx-controller -n ingress-nginx --timeout=300s
+  when:
+    - install_ingress | default(true) | bool
+    - ingress_apply is changed
+  changed_when: false
+  tags: [addon, ingress]
+
+- name: get current coredns replicas
+  shell: kubectl get deployment coredns -n kube-system -o jsonpath='{.spec.replicas}'
+  register: coredns_current_replicas
+  changed_when: false
+  failed_when: false
+  tags: [addon]
+
+- name: update coredns replicas
+  shell: kubectl scale --replicas={{ coredns_replicas | default(2) }} -n kube-system deployments/coredns
+  register: coredns_scale
+  when: (coredns_current_replicas.stdout | default('') | trim) != (coredns_replicas | default(2) | string)
+  tags: [addon]
+
+- name: restart coredns when replicas changed
+  shell: kubectl rollout restart deploy -n kube-system coredns
+  when: coredns_scale is changed
+  tags: [addon]
+
+- name: delete ValidatingWebhookConfiguration when ingress changed
+  shell: kubectl delete validatingwebhookconfiguration ingress-nginx-admission --ignore-not-found=true
+  when:
+    - install_ingress | default(true) | bool
+    - ingress_apply is changed
+  tags: [addon, ingress]
+
+- name: install calicoctl tool
+  shell: |
+    chmod +x /root/sshm/calicoctl
+    mv /root/sshm/calicoctl /usr/bin/calicoctl
+    mkdir -p /etc/calico
+  when: install_calico | bool
+  tags: [addon, calico]
+
+- name: 生成 calicoctl.cfg
+  copy:
+    dest: /etc/calico/calicoctl.cfg
+    content: |
+      apiVersion: projectcalico.org/v3
+      kind: CalicoAPIConfig
+      metadata:
+      spec:
+        datastoreType: "kubernetes"
+        kubeconfig: "/root/.kube/config"
+  when: install_calico | bool
+  tags: [addon, calico]

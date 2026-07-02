@@ -1,0 +1,149 @@
+---
+- name: check minimum memory
+  assert:
+    that:
+      - ansible_memtotal_mb | int >= preflight_min_memory_mb | int
+    fail_msg: "内存不足: 需要 >= {{ preflight_min_memory_mb }}MB, 当前 {{ ansible_memtotal_mb }}MB"
+  tags: [preflight, always]
+
+- name: check minimum cpu cores
+  assert:
+    that:
+      - ansible_processor_vcpus | int >= preflight_min_vcpus | int
+    fail_msg: "CPU 不足: 需要 >= {{ preflight_min_vcpus }} 核, 当前 {{ ansible_processor_vcpus }} 核"
+  tags: [preflight, always]
+
+- name: check export disk exists
+  stat:
+    path: "{{ export_disk }}"
+  register: export_disk_stat
+  when: export_disk is defined and mount_dir is defined
+  tags: [preflight, always]
+
+- name: assert export disk
+  assert:
+    that:
+      - export_disk_stat.stat.exists
+    fail_msg: "export_disk {{ export_disk }} 不存在"
+  when: export_disk is defined and mount_dir is defined
+  tags: [preflight, always]
+
+- name: check calico network interface on k8s nodes
+  shell: ip link show {{ interface }}
+  register: iface_check
+  changed_when: false
+  failed_when: iface_check.rc != 0
+  when:
+    - interface is defined
+    - inventory_hostname in groups.get('k8s_master', []) + groups.get('k8s_node', []) + groups.get('nodes', [])
+  tags: [preflight, always]
+
+- name: check base offline packages
+  stat:
+    path: "{{ project_root }}/roles/{{ item.role }}/files/{{ item.file }}"
+  loop:
+    - { role: kube-bin, file: "kube{{ kubernetes_version | default('1.28.15') }}.tar.gz" }
+    - { role: kube-bin, file: kubeadm }
+    - { role: kube-bin, file: kubectl }
+    - { role: kube-bin, file: kubelet }
+    - { role: containerd, file: "containerd/containerd-{{ containerd_version | default('1.7.22') }}-linux-amd64.tar.gz" }
+    - { role: add-cniPlugin-on, file: "cni-plugins-linux-amd64-{{ cni_plugins_version | default('v1.6.2') }}.tgz" }
+  register: base_pkg_stats
+  delegate_to: localhost
+  run_once: true
+  tags: [preflight, always]
+
+- name: assert base offline packages exist
+  assert:
+    that:
+      - item.stat.exists
+    fail_msg: "离线包缺失: roles/{{ item.item.role }}/files/{{ item.item.file }}"
+  loop: "{{ base_pkg_stats.results }}"
+  when: item.item is defined
+  run_once: true
+  tags: [preflight, always]
+
+- name: check master offline packages for full deploy
+  stat:
+    path: "{{ project_root }}/roles/k8s-master/files/kube-apiserver.v{{ kubernetes_version }}.tar"
+  register: master_apiserver_pkg
+  delegate_to: localhost
+  run_once: true
+  when: groups.get('k8s_master', []) | length > 0
+  tags: [preflight, always]
+
+- name: assert master offline packages exist
+  assert:
+    that:
+      - master_apiserver_pkg.stat.exists
+    fail_msg: "离线包缺失: roles/k8s-master/files/kube-apiserver.v{{ kubernetes_version }}.tar"
+  when:
+    - groups.get('k8s_master', []) | length > 0
+    - master_apiserver_pkg is defined
+  run_once: true
+  tags: [preflight, always]
+
+- name: check required addon offline images
+  stat:
+    path: "{{ project_root }}/roles/{{ item.role }}/files/{{ item.file }}"
+  loop:
+    - { role: k8s-node, file: metrics-server.v0.7.2.tar, flag: install_metrics }
+    - { role: k8s-node, file: kube-webhook-certgen.v1.4.4.tar, flag: install_ingress }
+    - { role: k8s-master, file: "controller.{{ ingress_nginx_version | default('v1.9.6') }}.tar", flag: install_ingress }
+    - { role: k8s-node, file: nfs-subdir-external-provisioner.v4.0.2.tar, flag: install_nfs }
+    - { role: add-on, file: calicoctl, flag: install_calico }
+  register: addon_pkg_stats
+  delegate_to: localhost
+  run_once: true
+  when:
+    - vars[item.flag] | default(true) | bool
+    - groups.get('k8s_master', []) | length > 0 or groups.get('master', []) | length > 0
+  tags: [preflight, always]
+
+- name: assert addon offline images exist
+  assert:
+    that:
+      - item.stat.exists
+    fail_msg: "Addon 离线包缺失: roles/{{ item.item.role }}/files/{{ item.item.file }}（{{ item.item.flag }}=true）"
+  loop: "{{ addon_pkg_stats.results | default([]) }}"
+  when:
+    - addon_pkg_stats is defined
+    - item.item is defined
+    - not item.skipped | default(false)
+  run_once: true
+  tags: [preflight, always]
+
+- name: check harbor offline package
+  stat:
+    path: "{{ project_root }}/roles/harbor/files/harbor-offline-installer-v2.2.0.tgz"
+  register: harbor_pkg
+  delegate_to: localhost
+  run_once: true
+  when: groups.get('harbor', []) | length > 0
+  tags: [preflight, always]
+
+- name: assert harbor offline package exists
+  assert:
+    that:
+      - harbor_pkg.stat.exists
+    fail_msg: "离线包缺失: roles/harbor/files/harbor-offline-installer-v2.2.0.tgz"
+  when:
+    - groups.get('harbor', []) | length > 0
+    - harbor_pkg is defined
+  run_once: true
+  tags: [preflight, always]
+
+- name: warn if apiserver port already in use on master
+  shell: ss -lntp | grep -E ':6443\\s' || true
+  register: apiserver_port
+  changed_when: false
+  when: inventory_hostname in groups.get('k8s_master', []) + groups.get('master', [])
+  tags: [preflight, always]
+
+- name: display apiserver port warning
+  debug:
+    msg: "警告: {{ inventory_hostname }} 6443 端口已被占用，kubeadm init 可能失败"
+  when:
+    - inventory_hostname in groups.get('k8s_master', []) + groups.get('master', [])
+    - apiserver_port.stdout | length > 0
+  tags: [preflight, always]

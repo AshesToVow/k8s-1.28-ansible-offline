@@ -1,0 +1,82 @@
+apiVersion: kubeadm.k8s.io/v1beta3
+bootstrapTokens:
+- groups:
+  - system:bootstrappers:kubeadm:default-node-token
+  token: {{ kubeadm_bootstrap_token }}
+  ttl: 24h0m0s
+  usages:
+  - signing
+  - authentication
+kind: InitConfiguration
+localAPIEndpoint:
+  advertiseAddress: {{ inventory_hostname }}
+  bindPort: 6443
+nodeRegistration:
+  criSocket: unix:///var/run/containerd/containerd.sock
+  imagePullPolicy: IfNotPresent
+{% if k8s_master_schedulable | default(false) | bool %}
+  taints: null
+{% endif %}
+---
+apiVersion: kubeadm.k8s.io/v1beta3
+kind: ClusterConfiguration
+controlPlaneEndpoint: "{{ lb }}:{{ lb_port }}"
+apiServer:
+  timeoutForControlPlane: 4m0s
+  certSANs:
+    - {{ lb }}
+    - {{ k8s_master1_ip }}
+    - {{ k8s_master2_ip }}
+    - {{ k8s_master3_ip }}
+    - 127.0.0.1
+certificatesDir: /etc/kubernetes/pki
+clusterName: kubernetes
+controllerManager: {}
+dns: {}
+etcd:
+  external:
+    endpoints:
+      - https://{{ k8s_master1_ip }}:2379
+      - https://{{ k8s_master2_ip }}:2379
+      - https://{{ k8s_master3_ip }}:2379
+    caFile: {{ etcd_local_dataDir }}/ssl/ca.pem
+    certFile: {{ etcd_local_dataDir }}/ssl/server.pem
+    keyFile: {{ etcd_local_dataDir }}/ssl/server-key.pem
+imageRepository: "{{ domain_name }}/{{ project_name }}"
+kubernetesVersion: {{ kubernetes_version }}
+networking:
+  dnsDomain: cluster.local
+  podSubnet: {{ pod_cidr }}
+  serviceSubnet: {{ service_cidr }}
+scheduler: {}
+---
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+cgroupDriver: systemd
+failSwapOn: false
+{% if enable_resource_allocatable | default(true) | bool %}
+enforceNodeAllocatable:
+  - pods
+  - kube-reserved
+  - system-reserved
+kubeReserved:
+  cpu: {{ kube_reserved_cpu | default('500m') }}
+  memory: {{ kube_reserved_memory | default('2Gi') }}
+  ephemeral-storage: {{ kube_reserved_ephemeral_storage | default('5Gi') }}
+systemReserved:
+  cpu: {{ system_reserved_cpu | default('600m') }}
+  memory: {{ system_reserved_memory | default('1Gi') }}
+  ephemeral-storage: {{ system_reserved_ephemeral_storage | default('10Gi') }}
+systemReservedCgroup: /system.slice
+kubeReservedCgroup: /kubelet.slice
+{% endif %}
+---
+apiVersion: kubeproxy.config.k8s.io/v1alpha1
+kind: KubeProxyConfiguration
+mode: {{ kube_proxy_mode | default('ipvs') }}
+clusterCIDR: {{ pod_cidr }}
+{% if kube_proxy_mode | default('ipvs') == 'ipvs' %}
+ipvs:
+  scheduler: {{ kube_proxy_ipvs_scheduler | default('rr') }}
+  strictARP: {{ kube_proxy_ipvs_strict_arp | default(true) | bool | lower }}
+{% endif %}

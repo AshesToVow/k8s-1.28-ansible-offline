@@ -1,0 +1,7 @@
+[keepalive]
+10.0.117.144 state=MASTER priority="99"
+10.0.117.145 state=BACKUP priority="20"
+
+[keepalive:vars]
+keepalived_vip=10.0.117.146
+install_keepalive=true

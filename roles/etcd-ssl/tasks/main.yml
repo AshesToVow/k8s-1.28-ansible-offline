@@ -1,0 +1,48 @@
+---
+- stat:
+    path: "{{ deploy_tmp_etcd }}/server.csr"
+  register: result
+
+- name: add directory
+  copy: 
+    src: "{{item}}"
+    dest: /bin/
+    mode: 0755
+  with_items:
+      - cfssl
+      - cfssl-certinfo
+      - cfssljson
+
+- name: copy file
+  template:
+        src: "{{item}}"
+        dest: "{{ deploy_tmp_etcd }}/"
+        mode: 0644
+  with_items:
+        - ca-config.json
+        - ca-csr.json
+        - server-csr.json
+        - etcd1
+        - etcd2
+        - etcd3
+
+- name: copy file
+  template:
+        src: "{{item}}"
+        dest: "{{ deploy_tmp_k8s }}/"
+        mode: 0644
+  with_items:
+        - kubeadm-config-nocontainer.yaml
+        - kubeadm-config-container.yaml
+
+- name: create ca
+  shell:
+    chdir: "{{ deploy_tmp_etcd }}"
+    cmd: cfssl gencert -initca ca-csr.json | cfssljson -bare ca -
+  when: result.stat.isdir is not defined
+
+- name: create certs
+  shell:
+    chdir: "{{ deploy_tmp_etcd }}"
+    cmd: cfssl gencert -ca=ca.pem -ca-key=ca-key.pem -config=ca-config.json -profile=www server-csr.json | cfssljson -bare server
+  when: result.stat.isdir is not defined

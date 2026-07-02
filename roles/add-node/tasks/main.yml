@@ -1,0 +1,27 @@
+---
+- name: override sysctl.conf
+  shell: sysctl -p /etc/sysctl.conf
+  changed_when: false
+
+- name: check if node already joined
+  stat:
+    path: /etc/kubernetes/kubelet.conf
+  register: kubelet_conf
+
+- name: read worker join script from install node
+  slurp:
+    src: "{{ deploy_tmp_k8s }}/add_node.sh"
+  delegate_to: "{{ groups['install'][0] }}"
+  register: add_node_join_script
+  when: not kubelet_conf.stat.exists
+
+- name: join cluster
+  shell: "{{ add_node_join_script.content | b64decode }}"
+  args:
+    executable: /bin/bash
+  when: not kubelet_conf.stat.exists
+
+- name: node already joined
+  debug:
+    msg: "扩容节点已加入集群，跳过 kubeadm join"
+  when: kubelet_conf.stat.exists

@@ -1,0 +1,13 @@
+---
+- name: get kubeadm node join command
+  shell: kubeadm token create --print-join-command
+  register: node_join
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+
+- name: create node join shell on install node
+  copy:
+    content: "{{ node_join.stdout }}\n"
+    dest: "{{ deploy_tmp_k8s }}/node.sh"
+    mode: '0755'
+  delegate_to: "{{ groups['install'][0] }}"

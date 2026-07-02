@@ -1,0 +1,11 @@
+#[Member]
+ETCD_NAME="etcd03"
+ETCD_DATA_DIR="/export/etcd/data/default.etcd"
+ETCD_LISTEN_PEER_URLS="https://{{ k8s_master3_ip }}:2380"
+ETCD_LISTEN_CLIENT_URLS="https://{{ k8s_master3_ip }}:2379"
+#[Clustering]
+ETCD_INITIAL_ADVERTISE_PEER_URLS="https://{{ k8s_master3_ip }}:2380"
+ETCD_ADVERTISE_CLIENT_URLS="https://{{ k8s_master3_ip }}:2379"
+ETCD_INITIAL_CLUSTER="etcd03=https://{{ k8s_master3_ip }}:2380,etcd01=https://{{ k8s_master1_ip }}:2380,etcd02=https://{{ k8s_master2_ip }}:2380"
+ETCD_INITIAL_CLUSTER_TOKEN="etcd-cluster"
+ETCD_INITIAL_CLUSTER_STATE="new"
