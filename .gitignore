@@ -14,6 +14,13 @@ id_rsa.pub
 # 当前使用的 inventory（含密码，使用模板 hosts_* 即可）
 hosts
 
+# IDE / 编辑器
+.settings/
+*.swf
+*.air
+*.ipa
+*.apk
+
 # 离线大包（Gitee 单文件体积限制；仓库仅收录 Ansible 代码，见 Readme §0.2）
 roles/*/files/*.tar
 roles/*/files/*.tar.gz
