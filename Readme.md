@@ -35,7 +35,7 @@
 | [§3](#3-manifestjson-离线包清单linux-用法) | `manifest.json` 校验与 `prepare_kube_bin.sh` |
 | [§4](#4-全部署方式) | 9 种部署场景 + Tags + **集群重置（§4.13）** |
 | [§5](#5-变量说明) | `vars.yml`、Harbor、cgroup（Kylin）、Addon resources、kubectl 补全 |
-| [§6](#6-部署后验证) | kubectl 验证命令 |
+| [§6](#6-部署后验证) | kubectl 验证 + **渡渡鸟多层次验收测试** |
 | [§7](#7-目录结构) | 项目目录树 |
 | [§8](#8-常见问题) | FAQ（含 Kylin cgroup、CoreDNS、Flannel 等） |
 | [§9](#9-源码与反馈) | Gitee Issue |
@@ -1373,6 +1373,8 @@ kubectl get no<Tab>
 
 ## 6. 部署后验证
 
+### 6.1 快速检查
+
 ```bash
 kubectl get nodes
 kubectl get pods -A
@@ -1381,6 +1383,387 @@ kubectl get sc                 # NFS StorageClass
 
 # kubectl 补全（新开终端）
 type _kubectl
+```
+
+### 6.2 渡渡鸟镜像多层次验收测试（推荐）
+
+使用 [渡渡鸟（ddn-k8s）](https://docker.aityp.com) 同步的 nginx 镜像，验证 **Harbor 拉取、调度、Service/DNS、NFS、Ingress、Metrics、Pod 自愈** 等能力。
+
+| 文件 | 说明 |
+|------|------|
+| `manifests/dodo-test.yaml` | 测试 Deployment / Service / PVC / Ingress 模板 |
+| `tools/dodo_cluster_test.sh` | 一键 prepare + apply + 13 项自动验收 |
+
+#### 步骤 1：准备测试镜像（首次，需能访问渡渡鸟）
+
+在有 Docker 且能访问外网的机器上（或 Master 临时联网）：
+
+```bash
+cd /export/k8s
+HARBOR_PASS='你的Harbor密码' bash tools/dodo_cluster_test.sh --prepare-image
+```
+
+默认从渡渡鸟拉取 `nginx:1.25-alpine`，push 到 Harbor 为：
+
+```text
+harbor.deploy.local/registry/nginx-ddn:1.25-alpine
+```
+
+可通过环境变量覆盖：
+
+```bash
+HARBOR_DOMAIN=harbor.deploy.local
+HARBOR_PROJECT=registry
+DODO_DDN_IMAGE=swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/library/nginx:1.25-alpine
+```
+
+#### 步骤 2：在 Master 上一键验收
+
+```bash
+cd /export/k8s
+HARBOR_PASS='你的Harbor密码' bash tools/dodo_cluster_test.sh
+```
+
+脚本会：创建 `dodo-test` 命名空间 → 配置 `imagePullSecret`（私有 Harbor）→ apply 测试资源 → 执行 T01–T13 验收项。
+
+**仅验证、不重新 apply**：
+
+```bash
+HARBOR_PASS='密码' bash tools/dodo_cluster_test.sh --verify-only
+```
+
+**清理测试资源**：
+
+```bash
+bash tools/dodo_cluster_test.sh --cleanup
+```
+
+#### 验收项说明
+
+| 编号 | 层次 | 验证内容 |
+|------|------|----------|
+| T01 | L0 基础 | 所有节点 Ready |
+| T02 | L0 基础 | 系统 Pod 无异常 |
+| T04 | L1 镜像 | 渡渡鸟业务 Pod Running（Harbor 拉取） |
+| T05–T06 | L2 调度 | Pod 分别调度到 control-plane / worker |
+| T07–T08 | L3 网络 | ClusterIP 访问 + CoreDNS 解析 |
+| T09–T10 | L4 存储 | NFS PVC Bound + 读写 |
+| T11 | L5 入口 | Ingress NodePort HTTP 访问 |
+| T12 | L6 可观测 | `kubectl top nodes` 有数据 |
+| T13 | L7 自愈 | 删 Pod 后 Deployment 自动恢复 |
+
+#### 可选环境变量
+
+| 变量 | 默认 | 说明 |
+|------|------|------|
+| `HARBOR_PASS` | — | 私有 Harbor 必填 |
+| `INGRESS_NODE_IP` | 首个节点 IP | curl Ingress NodePort 用 |
+| `INGRESS_HOST` | `dodo.test.local` | Ingress Host 头 |
+| `SKIP_NFS=true` | — | 跳过 NFS 测试（未装 nfs addon 时） |
+| `SKIP_INGRESS=true` | — | 跳过 Ingress 测试 |
+| `SKIP_METRICS=true` | — | 跳过 metrics-server 测试 |
+
+#### 手动 Ingress 访问（可选）
+
+```bash
+NP=$(kubectl get svc ingress-nginx-controller -n ingress-nginx -o jsonpath='{.spec.ports[?(@.name=="http")].nodePort}')
+curl -H "Host: dodo.test.local" http://<节点IP>:${NP}/
+curl -H "Host: dodo.test.local" http://<节点IP>:${NP}/nfs
+```
+
+#### 常见失败
+
+| 现象 | 处理 |
+|------|------|
+| `ImagePullBackOff` | 先 `--prepare-image`；检查 `HARBOR_PASS` / Secret |
+| T09 PVC Pending | 确认 `install_nfs=true`，`kubectl get pods -n nfs-provisioner` |
+| T11 Ingress 失败 | 开放 NodePort 防火墙，或设 `INGRESS_NODE_IP` |
+| T12 metrics 失败 | 确认 `install_metrics=true` |
+
+#### 6.2.1 测试资源清单（`manifests/dodo-test.yaml`）
+
+脚本会自动渲染占位符；**手动部署**时请将 `__DODO_IMAGE__`、`__INGRESS_HOST__` 替换为实际值，并先创建 Harbor 拉取 Secret。
+
+**占位符说明**：
+
+| 占位符 | 示例值 | 说明 |
+|--------|--------|------|
+| `__DODO_IMAGE__` | `harbor.deploy.local/registry/nginx-ddn:1.25-alpine` | 渡渡鸟同步后进 Harbor 的镜像 |
+| `__INGRESS_HOST__` | `dodo.test.local` | Ingress 测试域名 |
+
+**创建 Secret（私有 Harbor，`harbor_project_public=false`）**：
+
+```bash
+kubectl create namespace dodo-test --dry-run=client -o yaml | kubectl apply -f -
+kubectl create secret docker-registry harbor-registry \
+  --namespace=dodo-test \
+  --docker-server=harbor.deploy.local \
+  --docker-username=admin \
+  --docker-password='你的Harbor密码' \
+  --dry-run=client -o yaml | kubectl apply -f -
+```
+
+**完整测试资源**（与仓库 `manifests/dodo-test.yaml` 一致，手动 apply 前替换占位符）：
+
+```yaml
+# 渡渡鸟镜像集群验收测试 — 替换 __DODO_IMAGE__ / __INGRESS_HOST__ 后 kubectl apply -f
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dodo-test
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dodo-web
+  namespace: dodo-test
+  labels:
+    app: dodo-web
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: dodo-web
+  template:
+    metadata:
+      labels:
+        app: dodo-web
+    spec:
+      imagePullSecrets:
+      - name: harbor-registry
+      containers:
+      - name: nginx
+        image: harbor.deploy.local/registry/nginx-ddn:1.25-alpine
+        ports:
+        - containerPort: 80
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 80
+          initialDelaySeconds: 3
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 80
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            memory: 128Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dodo-master
+  namespace: dodo-test
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dodo-master
+  template:
+    metadata:
+      labels:
+        app: dodo-master
+    spec:
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ""
+      tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+      imagePullSecrets:
+      - name: harbor-registry
+      containers:
+      - name: nginx
+        image: harbor.deploy.local/registry/nginx-ddn:1.25-alpine
+        ports:
+        - containerPort: 80
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dodo-worker
+  namespace: dodo-test
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dodo-worker
+  template:
+    metadata:
+      labels:
+        app: dodo-worker
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: node-role.kubernetes.io/control-plane
+                operator: DoesNotExist
+      imagePullSecrets:
+      - name: harbor-registry
+      containers:
+      - name: nginx
+        image: harbor.deploy.local/registry/nginx-ddn:1.25-alpine
+        ports:
+        - containerPort: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dodo-web
+  namespace: dodo-test
+spec:
+  selector:
+    app: dodo-web
+  ports:
+  - port: 80
+    targetPort: 80
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: dodo-data
+  namespace: dodo-test
+  annotations:
+    nfs.io/storage-path: dodo-test-data
+spec:
+  storageClassName: nfs-client
+  accessModes:
+  - ReadWriteMany
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dodo-nfs
+  namespace: dodo-test
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dodo-nfs
+  template:
+    metadata:
+      labels:
+        app: dodo-nfs
+    spec:
+      imagePullSecrets:
+      - name: harbor-registry
+      containers:
+      - name: nginx
+        image: harbor.deploy.local/registry/nginx-ddn:1.25-alpine
+        volumeMounts:
+        - name: data
+          mountPath: /usr/share/nginx/html
+        ports:
+        - containerPort: 80
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: dodo-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dodo-nfs
+  namespace: dodo-test
+spec:
+  selector:
+    app: dodo-nfs
+  ports:
+  - port: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: dodo-ingress
+  namespace: dodo-test
+spec:
+  ingressClassName: nginx
+  rules:
+  - host: dodo.test.local
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: dodo-web
+            port:
+              number: 80
+      - path: /nfs
+        pathType: Prefix
+        backend:
+          service:
+            name: dodo-nfs
+            port:
+              number: 80
+```
+
+> 公开 Harbor（`harbor_project_public=true`）时，删除各 Pod 模板中的 `imagePullSecrets` 段即可。
+
+**手动 apply**：
+
+```bash
+# 方式 A：直接用仓库文件（脚本同款占位符，需 sed 替换）
+sed -e 's|__DODO_IMAGE__|harbor.deploy.local/registry/nginx-ddn:1.25-alpine|g' \
+    -e 's|__INGRESS_HOST__|dodo.test.local|g' \
+    manifests/dodo-test.yaml | kubectl apply -f -
+
+# 方式 B：复制上文 YAML 保存为 dodo-test.yaml 后 apply
+kubectl apply -f dodo-test.yaml
+kubectl get all,pvc,ingress -n dodo-test -w
+```
+
+#### 6.2.2 手动分层验证命令
+
+与 `tools/dodo_cluster_test.sh --verify-only` 等价的分步命令：
+
+```bash
+# L0 基础
+kubectl get nodes
+kubectl get pods -A | awk 'NR==1 || $4!="Running" && $4!="Completed"'
+
+# L1-L2 业务 Pod + 调度
+kubectl get pods -n dodo-test -o wide
+kubectl get pod -n dodo-test -l app=dodo-master -o wide   # 应在 control-plane
+kubectl get pod -n dodo-test -l app=dodo-worker -o wide   # 应在 worker
+
+# L3 Service + DNS
+kubectl run dodo-curl --rm -it -n dodo-test --restart=Never \
+  --image=harbor.deploy.local/registry/nginx-ddn:1.25-alpine \
+  --overrides='{"spec":{"imagePullSecrets":[{"name":"harbor-registry"}]}}' \
+  -- sh -c "wget -qO- http://dodo-web.dodo-test.svc.cluster.local | head -3"
+
+# L4 NFS
+kubectl get pvc -n dodo-test
+POD=$(kubectl get pod -n dodo-test -l app=dodo-nfs -o jsonpath='{.items[0].metadata.name}')
+kubectl exec -n dodo-test "$POD" -- sh -c 'echo "<h1>Dodo NFS OK</h1>" > /usr/share/nginx/html/index.html'
+
+# L5 Ingress
+NP=$(kubectl get svc ingress-nginx-controller -n ingress-nginx -o jsonpath='{.spec.ports[?(@.name=="http")].nodePort}')
+curl -H "Host: dodo.test.local" http://<节点IP>:${NP}/
+
+# L6 Metrics
+kubectl top nodes
+kubectl top pods -n dodo-test
+
+# L7 自愈
+kubectl delete pod -n dodo-test -l app=dodo-web --wait=false
+sleep 20 && kubectl get pods -n dodo-test -l app=dodo-web
+
+# 清理
+kubectl delete namespace dodo-test
 ```
 
 ---
@@ -1393,6 +1776,8 @@ k8s/
 ├── hosts / hosts_single / hosts_ha / ...
 ├── group_vars/all/vars.yml
 ├── manifest.json              # 离线包 SHA256 清单
+├── manifests/
+│   └── dodo-test.yaml         # 渡渡鸟集群验收测试资源模板
 ├── playbook/
 │   ├── kubernetes-single.yml  # 单 Master 全量部署
 │   ├── kubernetes-ha.yml      # 三 Master HA 全量部署
@@ -1409,6 +1794,7 @@ k8s/
     ├── generate_manifest.sh   # Linux 生成清单
     ├── enrich_manifest.py     # 补充 component_versions 元数据
     ├── verify_manifest.sh     # Linux 校验清单
+    ├── dodo_cluster_test.sh   # 渡渡鸟镜像多层次集群验收
     ├── reset_k8s_cluster.sh   # 节点/ops 清理脚本（Ansible 调用）
     └── generate_manifest.ps1  # Windows 生成清单
 ```

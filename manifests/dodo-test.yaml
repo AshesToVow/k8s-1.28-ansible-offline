@@ -1,0 +1,203 @@
+# 渡渡鸟镜像集群验收测试资源（由 tools/dodo_cluster_test.sh 渲染后 apply）
+# 占位符 __DODO_IMAGE__ 会被脚本替换为 Harbor 中的业务镜像地址
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dodo-test
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dodo-web
+  namespace: dodo-test
+  labels:
+    app: dodo-web
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: dodo-web
+  template:
+    metadata:
+      labels:
+        app: dodo-web
+    spec:
+      imagePullSecrets:
+      - name: harbor-registry
+      containers:
+      - name: nginx
+        image: __DODO_IMAGE__
+        ports:
+        - containerPort: 80
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 80
+          initialDelaySeconds: 3
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 80
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            memory: 128Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dodo-master
+  namespace: dodo-test
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dodo-master
+  template:
+    metadata:
+      labels:
+        app: dodo-master
+    spec:
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ""
+      tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+      imagePullSecrets:
+      - name: harbor-registry
+      containers:
+      - name: nginx
+        image: __DODO_IMAGE__
+        ports:
+        - containerPort: 80
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dodo-worker
+  namespace: dodo-test
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dodo-worker
+  template:
+    metadata:
+      labels:
+        app: dodo-worker
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: node-role.kubernetes.io/control-plane
+                operator: DoesNotExist
+      imagePullSecrets:
+      - name: harbor-registry
+      containers:
+      - name: nginx
+        image: __DODO_IMAGE__
+        ports:
+        - containerPort: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dodo-web
+  namespace: dodo-test
+spec:
+  selector:
+    app: dodo-web
+  ports:
+  - port: 80
+    targetPort: 80
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: dodo-data
+  namespace: dodo-test
+  annotations:
+    nfs.io/storage-path: dodo-test-data
+spec:
+  storageClassName: nfs-client
+  accessModes:
+  - ReadWriteMany
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dodo-nfs
+  namespace: dodo-test
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dodo-nfs
+  template:
+    metadata:
+      labels:
+        app: dodo-nfs
+    spec:
+      imagePullSecrets:
+      - name: harbor-registry
+      containers:
+      - name: nginx
+        image: __DODO_IMAGE__
+        volumeMounts:
+        - name: data
+          mountPath: /usr/share/nginx/html
+        ports:
+        - containerPort: 80
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: dodo-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dodo-nfs
+  namespace: dodo-test
+spec:
+  selector:
+    app: dodo-nfs
+  ports:
+  - port: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: dodo-ingress
+  namespace: dodo-test
+spec:
+  ingressClassName: nginx
+  rules:
+  - host: __INGRESS_HOST__
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: dodo-web
+            port:
+              number: 80
+      - path: /nfs
+        pathType: Prefix
+        backend:
+          service:
+            name: dodo-nfs
+            port:
+              number: 80
