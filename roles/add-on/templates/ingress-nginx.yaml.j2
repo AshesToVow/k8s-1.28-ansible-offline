@@ -479,8 +479,11 @@ spec:
           timeoutSeconds: 1
         resources:
           requests:
-            cpu: 100m
-            memory: 90Mi
+            cpu: {{ addon_ingress_nginx_resources.requests.cpu | default('100m') }}
+            memory: {{ addon_ingress_nginx_resources.requests.memory | default('90Mi') }}
+          limits:
+            cpu: {{ addon_ingress_nginx_resources.limits.cpu | default('500m') }}
+            memory: {{ addon_ingress_nginx_resources.limits.memory | default('512Mi') }}
         securityContext:
           allowPrivilegeEscalation: true
           capabilities:

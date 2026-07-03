@@ -1,10 +1,13 @@
 ---
-- name: Initialization common module
+# 单独部署 Keepalived（VIP 节点，不安装 K8s/containerd）
+- name: Initialize Keepalived node baseline
   hosts: keepalive
+  tags: [base, keepalive]
   roles:
     - { role: common-node }
 
-- name: Install keepalive
+- name: Install Keepalived
   hosts: keepalive
+  tags: [keepalive]
   roles:
     - { role: keepalive, when: install_keepalive | bool }

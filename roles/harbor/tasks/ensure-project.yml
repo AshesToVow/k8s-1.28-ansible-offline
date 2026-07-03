@@ -1,0 +1,59 @@
+---
+# Harbor API（Ansible 2.8 uri 对自签 CA 支持差，统一用 curl + --cacert）
+# Harbor 2.2.x：GET /projects/{name} 在项目不存在时错误返回 403（非 404），须用列表 API 判断。
+- name: Verify Harbor API credentials
+  shell: |
+    curl -sS -o /dev/null -w '%{http_code}' \
+      --cacert '{{ containerd_harbor_ca_path }}' \
+      -u "$HARBOR_USER:$HARBOR_PASS" \
+      'https://{{ domain_name }}/api/v2.0/users/current'
+  environment:
+    HARBOR_USER: "{{ harbor_user }}"
+    HARBOR_PASS: "{{ harbor_pwd }}"
+  args:
+    executable: /bin/bash
+  register: harbor_auth
+  changed_when: false
+  failed_when: harbor_auth.stdout | trim != '200'
+  run_once: true
+
+- name: Check harbor project exists
+  shell: |
+    curl -sS \
+      --cacert '{{ containerd_harbor_ca_path }}' \
+      -u "$HARBOR_USER:$HARBOR_PASS" \
+      'https://{{ domain_name }}/api/v2.0/projects?name={{ project_name | urlencode }}&page_size=1'
+  environment:
+    HARBOR_USER: "{{ harbor_user }}"
+    HARBOR_PASS: "{{ harbor_pwd }}"
+  args:
+    executable: /bin/bash
+  register: harbor_project_list
+  changed_when: false
+  failed_when: false
+  run_once: true
+
+- name: Set harbor project exists flag
+  set_fact:
+    harbor_project_exists: "{{ (harbor_project_list.stdout | from_json | default([])) | length > 0 }}"
+  run_once: true
+
+- name: Create a new project in Harbor
+  shell: |
+    curl -sS -o /dev/null -w '%{http_code}' \
+      --cacert '{{ containerd_harbor_ca_path }}' \
+      -u "$HARBOR_USER:$HARBOR_PASS" \
+      -X POST \
+      -H 'Content-Type: application/json' \
+      -d '{"project_name":"{{ project_name }}","metadata":{"public":"{{ "true" if harbor_project_public | default(true) | bool else "false" }}"},"storage_limit":-1}' \
+      'https://{{ domain_name }}/api/v2.0/projects'
+  environment:
+    HARBOR_USER: "{{ harbor_user }}"
+    HARBOR_PASS: "{{ harbor_pwd }}"
+  args:
+    executable: /bin/bash
+  register: harbor_create
+  changed_when: harbor_create.stdout | trim == '201'
+  failed_when: harbor_create.stdout | trim not in ['201', '409']
+  when: not harbor_project_exists | bool
+  run_once: true

@@ -1,30 +1,34 @@
 ---
-- name: Preflight checks
-  hosts: harbor,install
+# 单独部署 Harbor（harbor 节点装 Docker；install 节点仅做证书与目录，不装 K8s/containerd）
+- name: Preflight checks for Harbor deploy
+  hosts: harbor
   gather_facts: yes
   tags: [preflight, always]
   roles:
     - { role: preflight }
 
-- name: Initialization deploy directories
+- name: Initialize deploy directories on install node
   hosts: install
   tags: [base, always]
   roles:
     - { role: install }
 
-- name: Initialization common module
+- name: Initialize Harbor node (Docker only)
   hosts: harbor
+  tags: [harbor, base]
   roles:
     - { role: common-node }
     - { role: docker-ce }
     - { role: docker-compose }
 
-- name: Create harbor ssl
+- name: Create Harbor TLS certificates on install node
   hosts: install
+  tags: [harbor, base]
   roles:
     - { role: harbor-ssl }
 
-- name: Install harbor
+- name: Install Harbor
   hosts: harbor
+  tags: [harbor]
   roles:
     - { role: harbor }

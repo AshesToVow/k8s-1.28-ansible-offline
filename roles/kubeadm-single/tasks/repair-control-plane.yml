@@ -1,0 +1,78 @@
+---
+# 集群已 init 但 apiserver 未监听时，用 kubeadm init phase 从 init.default.yaml 重建静态 Pod manifest
+- name: probe apiserver port
+  shell: timeout 5 bash -c 'cat < /dev/null > /dev/tcp/127.0.0.1/6443'
+  args:
+    executable: /bin/bash
+  register: apiserver_probe
+  changed_when: false
+  failed_when: false
+
+- name: regenerate control plane manifests when apiserver is down
+  shell: |
+    set -e
+    cd /root
+    kubeadm init phase etcd local --config init.default.yaml
+    kubeadm init phase control-plane all --config init.default.yaml
+  args:
+    executable: /bin/bash
+  register: control_plane_repair
+  when: apiserver_probe.rc != 0
+
+- name: wait for apiserver after control plane repair
+  wait_for:
+    host: 127.0.0.1
+    port: 6443
+    delay: 10
+    timeout: 300
+  register: apiserver_after_repair
+  failed_when: false
+  when: apiserver_probe.rc != 0
+
+- name: wait for kubernetes API after control plane repair
+  shell: kubectl --kubeconfig=/etc/kubernetes/admin.conf get nodes
+  register: repair_api_ready
+  retries: 30
+  delay: 10
+  until: repair_api_ready.rc == 0
+  changed_when: false
+  failed_when: false
+  when:
+    - apiserver_probe.rc != 0
+    - not apiserver_after_repair.failed | default(true)
+
+- name: verify apiserver port after repair attempt
+  shell: timeout 5 bash -c 'cat < /dev/null > /dev/tcp/127.0.0.1/6443'
+  args:
+    executable: /bin/bash
+  register: apiserver_final_probe
+  changed_when: false
+  failed_when: false
+  when: apiserver_probe.rc != 0
+
+- name: collect diagnostics when apiserver still down after repair
+  shell: |
+    echo "=== crictl ps -a (control plane) ==="
+    crictl ps -a 2>&1 | grep -E 'kube-apiserver|etcd|controller|scheduler' || true
+    echo "=== kube-apiserver.yaml (tail) ==="
+    tail -25 /etc/kubernetes/manifests/kube-apiserver.yaml 2>&1 || true
+    echo "=== kubelet (last 20) ==="
+    journalctl -u kubelet -n 20 --no-pager 2>&1 || true
+  args:
+    executable: /bin/bash
+  register: control_plane_diag
+  changed_when: false
+  failed_when: false
+  when: apiserver_probe.rc != 0
+
+- name: fail when apiserver cannot be restored
+  fail:
+    msg: |
+      集群已初始化但 apiserver(6443) 不可用，且 kubeadm init phase 重建 manifest 后仍未恢复。
+      可尝试在 master 上: kubeadm reset -f && rm -rf /etc/kubernetes /export/etcd/*
+      然后重新执行 playbook。
+      诊断输出:
+      {{ control_plane_diag.stdout | default('') }}
+  when:
+    - apiserver_probe.rc != 0
+    - apiserver_final_probe.rc | default(1) != 0

@@ -1,0 +1,11 @@
+spec:
+  template:
+    spec:
+      containers:
+      - name: coredns
+        resources:
+          requests:
+            cpu: {{ addon_coredns_resources.requests.cpu | default('100m') }}
+            memory: {{ addon_coredns_resources.requests.memory | default('70Mi') }}
+          limits:
+            memory: {{ addon_coredns_resources.limits.memory | default('170Mi') }}

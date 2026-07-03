@@ -32,7 +32,8 @@ apiServer:
 certificatesDir: /etc/kubernetes/pki
 clusterName: kubernetes
 controllerManager: {}
-dns: {}
+dns:
+  replicas: {{ coredns_replicas | default(2) }}
 etcd:
   external:
     endpoints:
@@ -52,7 +53,7 @@ scheduler: {}
 ---
 apiVersion: kubelet.config.k8s.io/v1beta1
 kind: KubeletConfiguration
-cgroupDriver: systemd
+cgroupDriver: {{ kubelet_cgroup_driver | default('systemd') }}
 failSwapOn: false
 {% if enable_resource_allocatable | default(true) | bool %}
 enforceNodeAllocatable:

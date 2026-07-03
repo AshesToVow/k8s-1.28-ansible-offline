@@ -63,6 +63,36 @@
   run_once: true
   tags: [preflight, always]
 
+- name: check kube rpm bundle dependency rpms
+  shell: |
+    set -e
+    kdir="{{ project_root }}/roles/kube-bin/files/kube"
+    for pat in cri-tools kubernetes-cni kubeadm kubectl kubelet; do
+      count=$(find "$kdir" -maxdepth 1 -name "${pat}-*.rpm" | wc -l)
+      if [ "$count" -eq 0 ]; then
+        echo "missing ${pat}-*.rpm under $kdir"
+        exit 1
+      fi
+    done
+  args:
+    executable: /bin/bash
+  delegate_to: localhost
+  run_once: true
+  register: kube_rpm_deps_check
+  changed_when: false
+  tags: [preflight, always]
+
+- name: assert kube rpm bundle dependency rpms
+  assert:
+    that:
+      - kube_rpm_deps_check.rc == 0
+    fail_msg: >
+      kube RPM 离线包不完整（缺少 cri-tools / kubernetes-cni 等）。
+      在控制机执行: K8S_VERSION={{ kubernetes_version }} bash tools/prepare_kube_bin.sh
+      然后 bash tools/generate_manifest.sh
+  run_once: true
+  tags: [preflight, always]
+
 - name: check master offline packages for full deploy
   stat:
     path: "{{ project_root }}/roles/k8s-master/files/kube-apiserver.v{{ kubernetes_version }}.tar"

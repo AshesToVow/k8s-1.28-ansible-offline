@@ -22,19 +22,19 @@
     effective_node_harbor_push: "{{ effective_node_harbor_push | rejectattr('match', 'search', 'nfs-subdir-external-provisioner') | list }}"
   when: not (install_nfs | default(true) | bool)
 
-- name: wait for Harbor API to be ready
-  uri:
-    url: "https://{{ domain_name }}/api/v2.0/health"
-    method: GET
-    user: "{{ harbor_user }}"
-    password: "{{ harbor_pwd }}"
-    ca_path: "{{ containerd_harbor_ca_path }}"
-    status_code: 200
-  register: harbor_health
-  until: harbor_health.status == 200
-  retries: 30
-  delay: 10
-  run_once: true
+- name: drop calico images when flannel is used
+  set_fact:
+    effective_node_image_tars: >-
+      {{ effective_node_image_tars
+         | reject('search', 'cni\\.v3\\.25|node\\.v3\\.25|operator\\.v|pod2daemon|kube-controllers')
+         | list }}
+    effective_node_harbor_push: >-
+      {{ effective_node_harbor_push
+         | rejectattr('match', 'search', 'calico|tigera|pod2daemon|kube-controllers')
+         | list }}
+  when: not (install_calico | default(true) | bool)
+
+- import_tasks: ../../harbor/tasks/wait-api.yml
 
 - name: copy images
   copy:

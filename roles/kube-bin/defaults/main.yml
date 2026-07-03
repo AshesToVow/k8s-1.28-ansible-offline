@@ -10,6 +10,6 @@ kube_bin_files:
   - kubelet
 
 kube_bin_version_cmds:
-  kubeadm: kubeadm version -o short
-  kubectl: kubectl version --client -o short
+  kubeadm: kubeadm version
+  kubectl: kubectl version --client
   kubelet: kubelet --version

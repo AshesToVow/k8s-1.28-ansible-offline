@@ -1,0 +1,52 @@
+---
+- name: stat Harbor CA for API check
+  stat:
+    path: "{{ containerd_harbor_ca_path }}"
+  register: harbor_ca_for_api
+  run_once: true
+
+- name: assert Harbor CA exists
+  assert:
+    that:
+      - harbor_ca_for_api.stat.exists
+    fail_msg: >
+      Harbor CA 不存在: {{ containerd_harbor_ca_path }}。
+      请确认 harbor-ssl（install 节点）与 containerd role 已成功执行。
+  run_once: true
+
+- name: wait for Harbor HTTPS port
+  wait_for:
+    host: "{{ domain_name }}"
+    port: 443
+    delay: 5
+    timeout: 300
+  run_once: true
+
+- name: wait for Harbor API to be ready
+  shell: |
+    curl -fsS -o /dev/null -w '%{http_code}' \
+      --connect-timeout 10 \
+      --cacert '{{ containerd_harbor_ca_path }}' \
+      'https://{{ domain_name }}/api/v2.0/health'
+  args:
+    executable: /bin/bash
+  register: harbor_health
+  until: harbor_health.stdout | trim == '200'
+  retries: 30
+  delay: 10
+  changed_when: false
+  run_once: true
+
+- name: show Harbor API check failure
+  fail:
+    msg: |
+      Harbor API 健康检查失败: https://{{ domain_name }}/api/v2.0/health
+      HTTP 状态: {{ harbor_health.stdout | default('N/A') }}
+      curl 输出: {{ harbor_health.stderr | default('') }}
+      请在 Harbor 节点检查:
+        grep {{ domain_name }} /etc/hosts
+        ls -l {{ containerd_harbor_ca_path }}
+        curl -v --cacert {{ containerd_harbor_ca_path }} https://{{ domain_name }}/api/v2.0/health
+        cd /export/server/harbor && docker-compose ps
+  when: harbor_health.stdout | trim != '200'
+  run_once: true

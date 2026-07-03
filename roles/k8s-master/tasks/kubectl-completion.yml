@@ -1,0 +1,51 @@
+---
+- name: remove obsolete kubectl completion line from bashrc
+  lineinfile:
+    path: /root/.bashrc
+    regexp: '^\s*source\s+<\(kubectl completion bash\)'
+    state: absent
+  failed_when: false
+
+- name: remove obsolete profile.d kubectl completion script
+  file:
+    path: /etc/profile.d/kubectl-completion.sh
+    state: absent
+
+- name: remove redundant profile.d loop from bashrc
+  lineinfile:
+    path: /root/.bashrc
+    regexp: '^\s*for f in /etc/profile\.d/\*\.sh; do'
+    state: absent
+  failed_when: false
+
+- name: remove duplicate bash_profile bashrc source
+  lineinfile:
+    path: /root/.bash_profile
+    regexp: '^\[\[ -f ~/.bashrc \]\] && \. ~/.bashrc$'
+    state: absent
+  failed_when: false
+
+- name: install bash-completion
+  shell: rpm -q bash-completion >/dev/null 2>&1 || rpm -ivh /root/images/bash-completion-2.10-1.ky10.noarch.rpm
+  args:
+    executable: /bin/bash
+  register: bash_completion_install
+  changed_when: bash_completion_install.rc == 0 and 'install' in bash_completion_install.stdout | default('')
+  failed_when: bash_completion_install.rc != 0
+
+- name: ensure bash_completion.d directory exists
+  file:
+    path: /etc/bash_completion.d
+    state: directory
+    mode: '0755'
+
+- name: generate kubectl bash completion script
+  command: kubectl completion bash
+  register: kubectl_completion_content
+  changed_when: false
+
+- name: install kubectl bash completion to bash_completion.d
+  copy:
+    content: "{{ kubectl_completion_content.stdout }}\n"
+    dest: /etc/bash_completion.d/kubectl
+    mode: '0644'

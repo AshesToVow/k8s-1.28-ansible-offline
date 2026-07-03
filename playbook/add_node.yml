@@ -1,4 +1,5 @@
 ---
+# Worker 扩容：仅对 [nodes] 新节点安装 K8s 组件，install 节点只做目录/join 脚本，不装 kube-bin/containerd。
 - name: Preflight checks for new nodes
   hosts: nodes
   gather_facts: yes
@@ -6,46 +7,58 @@
   roles:
     - { role: preflight }
 
-- name: Initialization common module
+- name: Initialize new worker baseline
   hosts: nodes
   tags: [base, always]
   roles:
     - { role: common-node }
     - role: common-ha
       when: lb is defined and isdomain | default(false) | bool
+
+- name: Install Kubernetes binaries on new workers
+  hosts: nodes
+  tags: [base, always]
+  roles:
     - { role: kube-bin }
 
-- name: Initialization deploy directories
+- name: Initialize deploy directories on install node
   hosts: install
   tags: [base, always]
   roles:
     - { role: install }
 
-- name: Install containerd on new nodes
+- name: Install containerd on new workers
   hosts: nodes
   tags: [base, always]
   roles:
     - { role: containerd }
 
-- name: Initialization k8s node
-  hosts: nodes
-  tags: [k8s, harbor]
-  roles:
-    - { role: k8s-node }
-
-- name: Create join cluster shell
-  hosts: master
-  tags: [k8s]
-  roles:
-    - { role: kubeadm-shell-get-token }
-
-- name: Install CNI plugins on new nodes
+- name: Install CNI plugins on new workers
   hosts: nodes
   tags: [network, cni]
   roles:
     - { role: add-cniPlugin-on }
 
-- name: Join cluster
+- name: Prepare kubelet cgroup slices before join
+  hosts: nodes
+  tags: [base]
+  roles:
+    - role: resource-allocatable
+      when: enable_resource_allocatable | default(true) | bool
+
+- name: Push images to Harbor from new workers
+  hosts: nodes
+  tags: [k8s, harbor]
+  roles:
+    - { role: k8s-node }
+
+- name: Create join cluster shell on master
+  hosts: master
+  tags: [k8s]
+  roles:
+    - { role: kubeadm-shell-get-token }
+
+- name: Join new workers to cluster
   hosts: nodes
   tags: [k8s]
   roles:

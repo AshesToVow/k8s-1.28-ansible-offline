@@ -17,10 +17,28 @@
 | 单 Master + Worker | `kubernetes-single.yml` |
 | 三 Master HA（内置/外部 etcd） | `kubernetes-ha.yml` |
 | Worker 扩容 | `add_node.yml` |
+| **集群彻底重置（重部署前）** | **`reset-cluster.yml`** |
 | 单独 Harbor / HAProxy / Keepalived | `harbor.yml` / `haproxy.yml` / `keepalive.yml` |
 | 预检 | `preflight.yml` |
 
 组件：Harbor 私有仓库 · Calico（Operator/Manifests）或 Flannel · Ingress Nginx · Metrics Server · NFS Provisioner
+
+---
+
+## 目录
+
+| 章节 | 内容 |
+|------|------|
+| [§0](#0-源码仓库与离线包) | Gitee 仓库、离线大包、目录速览 |
+| [§1](#1-准备) | 解压、`hosts`、Vault、部署前检查清单 |
+| [§2](#2-部署流程图) | 单节点 / HA / 扩容 / add-on 流程图 |
+| [§3](#3-manifestjson-离线包清单linux-用法) | `manifest.json` 校验与 `prepare_kube_bin.sh` |
+| [§4](#4-全部署方式) | 9 种部署场景 + Tags + **集群重置（§4.13）** |
+| [§5](#5-变量说明) | `vars.yml`、Harbor、cgroup（Kylin）、Addon resources、kubectl 补全 |
+| [§6](#6-部署后验证) | kubectl 验证命令 |
+| [§7](#7-目录结构) | 项目目录树 |
+| [§8](#8-常见问题) | FAQ（含 Kylin cgroup、CoreDNS、Flannel 等） |
+| [§9](#9-源码与反馈) | Gitee Issue |
 
 ---
 
@@ -81,14 +99,16 @@ ansible-playbook playbook/preflight.yml
 
 ```
 k8s-1.28-ansible-offline/
-├── playbook/          # kubernetes-single.yml / kubernetes-ha.yml 等
+├── playbook/          # kubernetes-single.yml / reset-cluster.yml 等
 ├── roles/             # Ansible 角色（files/ 下离线包需自行补全）
 ├── group_vars/all/    # vars.yml、vault.yml.example
 ├── hosts_*            # inventory 模板
-├── tools/             # verify_manifest、generate_manifest、prepare_kube_bin
+├── tools/             # verify_manifest、reset_k8s_cluster.sh、prepare_kube_bin
 ├── manifest.json      # 离线包清单与 SHA256
 └── Readme.md          # 本文档
 ```
+
+> **节点安装范围**：`kube-bin`、`containerd`、kubeadm/kubectl **仅安装在 `k8s_master` / `k8s_node`**。`[install]` 组（部署机/ops）只做 `common` 基础配置、`install` 目录与证书/join 脚本，**不安装** K8s 与 containerd。
 
 ---
 
@@ -96,15 +116,15 @@ k8s-1.28-ansible-offline/
 
 ### 1.1 上传与解压
 
-将离线包上传至部署机，解压到目标目录（默认 `/export/ops/k8s`）：
+将离线包上传至部署机，解压到目标目录（默认 `group_vars/all/vars.yml` 中 `deploy_base_dir`，当前为 `/export/k8s`）：
 
 ```bash
-mkdir -p /export/ops
-tar -xf k8s-offline.tar -C /export/ops/
-cd /export/ops/k8s
+mkdir -p /export
+tar -xf k8s-offline.tar -C /export/
+cd /export/k8s
 ```
 
-若解压路径不是 `/export/ops/k8s`，修改 `group_vars/all/vars.yml` 中的 `deploy_base_dir`。
+若解压路径不是 `deploy_base_dir` 所配路径，修改 `group_vars/all/vars.yml` 中的 `deploy_base_dir`。
 
 ### 1.2 环境要求
 
@@ -195,7 +215,7 @@ harbor_pwd={{ vault_harbor_pwd | default('changeme') }}
 
 | 步骤 | 是否必须 | 命令 / 操作 | 说明 |
 |------|----------|-------------|------|
-| 1 | 必须 | 解压离线包到 `deploy_base_dir` | 默认 `/export/ops/k8s` |
+| 1 | 必须 | 解压离线包到 `deploy_base_dir` | 默认 `/export/k8s`（见 `group_vars/all/vars.yml`） |
 | 2 | 必须 | `cp hosts_<场景> hosts` 并编辑 IP、网卡、域名 | 见 §1.3 |
 | 3 | 强烈推荐 | `bash tools/verify_manifest.sh` | 全量 SHA256，见 §3.1 |
 | 4 | Vault 用户必须 | `ansible-playbook playbook/preflight.yml --ask-vault-pass` | 验证解密 + 预检；明文部署则去掉 `--ask-vault-pass` |
@@ -227,7 +247,7 @@ ansible install -m ping --ask-vault-pass
 
 ### 1.6 单 Master + Vault 完整部署示例
 
-以下假设已解压离线包并 `cd` 到项目目录（默认 `/export/ops/k8s`）：
+以下假设已解压离线包并 `cd` 到项目目录（默认 `/export/k8s`）：
 
 ```bash
 # 0. 准备 inventory
@@ -273,9 +293,11 @@ flowchart TD
     E --> F3[add_node.yml]
     E --> F4[harbor.yml / haproxy.yml / keepalive.yml]
     E --> F5[preflight.yml]
+    E --> F6[reset-cluster.yml 重部署前清理]
     F1 --> G[部署后验证 kubectl get nodes]
     F2 --> G
     F3 --> G
+    F6 --> B
     F4 --> H[组件就绪 / 继续部署 K8s]
     F5 --> I[预检报告]
 ```
@@ -287,8 +309,9 @@ Playbook：`playbook/kubernetes-single.yml`
 ```mermaid
 flowchart TD
     subgraph pre [预检与基础]
-        P1[preflight 预检] --> P2[common / kube-bin / containerd]
-        P2 --> P3[install 创建 tmp 目录]
+        P1[preflight 预检 all_hosts] --> P2[common 全节点]
+        P2 --> P2b[kube-bin + containerd 仅 k8s_master/k8s_node]
+        P2b --> P3[install 创建 tmp 目录 仅 install 组]
     end
 
     subgraph harbor [Harbor 镜像仓库 tag: harbor]
@@ -300,23 +323,25 @@ flowchart TD
         K1[k8s-master 导入镜像 push Harbor]
         K2[k8s-node 导入镜像 push Harbor]
         K3[add-cniPlugin-on 安装 CNI 二进制]
+        K3b[resource-allocatable 可选]
         K4[kubeadm-single init Master]
         K5[kubeadm-shell-single 生成 join 命令]
         K6[kubeadm-node Worker join]
-        K7[upgrade-parameter 调整 apiserver 参数]
-        K1 --> K2 --> K3 --> K4 --> K5 --> K6 --> K7
+        K7[add-on 部署 CNI 插件/Ingress/Metrics/NFS]
+        K8[upgrade-parameter 调整 apiserver/kube-proxy]
+        K1 --> K2 --> K3 --> K3b --> K4 --> K5 --> K6 --> K7 --> K8
     end
 
-    subgraph addon [插件 tag: addon / nfs]
+    subgraph nfs [NFS tag: nfs]
         A1[nfs-server 各节点]
-        A2[add-on Master 部署 Calico/Ingress/Metrics/NFS]
-        A1 --> A2
     end
 
     pre --> harbor
     harbor --> k8s
-    k8s --> addon
+    k8s --> nfs
 ```
+
+> **顺序说明**：`add-on`（网络插件 + Addon）在 `upgrade-parameter` **之前**执行，避免 kube-proxy ConfigMap 被提前覆盖导致 Worker join 失败。`[install]` 组**不安装** kube-bin / containerd。
 
 ### 2.3 高可用部署流程
 
@@ -350,8 +375,9 @@ flowchart TD
         K5[kubeadm-shell-ha 生成 join 脚本]
         K6[kubeadm-master-other 其他 Master join]
         K7[kubeadm-node Worker join]
-        K8[upgrade-parameter]
-        K1 --> K2 --> K3 --> K4 --> K5 --> K6 --> K7 --> K8
+        K8[add-on 部署网络与插件]
+        K9[upgrade-parameter]
+        K1 --> K2 --> K3 --> K4 --> K5 --> K6 --> K7 --> K8 --> K9
     end
 
     subgraph addon [插件]
@@ -376,13 +402,16 @@ Playbook：`playbook/add_node.yml`（集群已存在）
 
 ```mermaid
 flowchart TD
-    N1[common-node + kube-bin + containerd] --> N2[install tmp 目录]
-    N2 --> N3[k8s-node 导入镜像 push Harbor]
-    N3 --> N4[master: kubeadm-shell-get-token 生成 join 命令]
-    N4 --> N5[nfs-server 新节点]
-    N5 --> N6[add-cniPlugin-on 安装 CNI 二进制]
+    N1[common-node + kube-bin + containerd 仅 nodes] --> N2[install tmp 目录]
+    N2 --> N3[add-cniPlugin-on CNI 二进制]
+    N3 --> N4[resource-allocatable 可选 join 前]
+    N4 --> N5[k8s-node 导入镜像 push Harbor]
+    N5 --> N6[master: kubeadm-shell-get-token 生成 join 命令]
     N6 --> N7[add-node 执行 kubeadm join]
+    N7 --> N8[resource-allocatable join 后]
 ```
+
+> 扩容 playbook **不再**在新 Worker 上安装 NFS 服务端；NFS 仍由初次部署时的 `nfs-server` role 在指定节点提供。
 
 ### 2.5 add-on 插件部署细节
 
@@ -411,7 +440,7 @@ flowchart LR
 | 步骤 | Role | 执行节点 | 作用 |
 |------|------|----------|------|
 | CNI 二进制 | `add-cniPlugin-on` | Master + Worker | 解压 `cni-plugins` 到 `/opt/cni/bin/` |
-| 网络插件 | `add-on` | Master | Calico Operator / Flannel |
+| 网络插件 | `add-on` | Master | Calico Operator / Flannel；部署前清理 stale `cni0` 等网桥 |
 | 监控 | `add-on` | Master | Metrics Server |
 | 入口 | `add-on` | Master | Ingress Nginx |
 | 存储 | `add-on` | Master | NFS Client Provisioner |
@@ -434,7 +463,7 @@ flowchart LR
 在 k8s 目录下执行：
 
 ```bash
-cd /export/ops/k8s
+cd /export/k8s
 bash tools/verify_manifest.sh
 ```
 
@@ -481,7 +510,7 @@ PY
 在 **Linux** 上：
 
 ```bash
-cd /export/ops/k8s
+cd /export/k8s
 bash tools/generate_manifest.sh    # 扫描离线包并写入 SHA256
 # generate_manifest.sh 会自动调用 enrich_manifest.py 补充 component_versions
 ```
@@ -510,7 +539,7 @@ bash tools/verify_manifest.sh
 当 `kubernetes_version` 与离线 RPM（如旧版 `kube1.28.2.tar.gz`）不一致时，在 **有网络的 Linux** 上执行（**默认使用阿里云镜像**，无需访问 dl.k8s.io / pkgs.k8s.io）：
 
 ```bash
-cd /export/ops/k8s
+cd /export/k8s
 K8S_VERSION=1.28.15 bash tools/prepare_kube_bin.sh
 # 可选镜像: KUBE_MIRROR=tsinghua | aliyun-ecs（阿里云 ECS 内网）
 bash tools/generate_manifest.sh
@@ -592,6 +621,7 @@ ansible-playbook playbook/kubernetes-single.yml --ask-vault-pass
 | 6 | 单独部署 HAProxy | `haproxy.yml` | `hosts_haproxy` | HA 前置，转发 apiserver 6443 |
 | 7 | 单独部署 Keepalived | `keepalive.yml` | `hosts_keepalive` | HA 前置，提供 VIP |
 | 8 | 仅预检 | `preflight.yml` | 任意 `hosts` | 检查资源、网卡、离线包 |
+| 9 | **集群彻底重置** | **`reset-cluster.yml`** | 与主集群相同 `hosts` | 重部署前清理 kubeadm/CNI/containerd 等 |
 
 **HA 推荐组合顺序**（可写入同一 `hosts` 或分步执行）：
 
@@ -634,6 +664,15 @@ flowchart LR
 | `unscheduler` | 需 cordon 的 Master IP | ha |
 | `nodes` | 待扩容 Worker | add_node |
 | `master` | 已有集群 Master（取 token） | add_node |
+
+#### 各组安装的 Role 范围
+
+| 组 | common | kube-bin | containerd | kubeadm/kubectl | Harbor | 说明 |
+|----|--------|----------|------------|-----------------|--------|------|
+| `k8s_master` / `k8s_node` | ✓ | ✓ | ✓ | ✓ | 推镜像 | 集群节点 |
+| `install` | ✓（`all_hosts` 含 install 时） | ✗ | ✗ | ✗（可 `--ops-k8s-bin` 清理误装） | 证书生成 | 仅存 deploy_tmp、join 脚本 |
+| `harbor` | — | — | — | — | 安装 | 可与 master 同机 |
+| `nodes`（扩容） | ✓ common-node | ✓ | ✓ | join 时 | 推镜像 | 不含 NFS 服务端 |
 
 > **`[install]` 组必填**：Harbor 证书、kubeadm 配置、join 脚本均保存在 install 节点的 `deploy_tmp_*` 目录，其他 role 通过 slurp 跨节点读取。
 
@@ -684,7 +723,7 @@ ansible-playbook playbook/kubernetes-single.yml
 | `coredns_replicas` | `2`（HA）/ `1`（单 Master） | CoreDNS 副本数 |
 | `nfs_use_local` | `true` | 自动用 `k8s_master[0]` 作 NFS 服务端 |
 
-**部署内容**：preflight → 基础环境 → Harbor → 推镜像 → CNI 二进制 → kubeadm init/join → NFS → Calico/Flannel + Ingress + Metrics + NFS Provisioner。
+**部署内容**：preflight → 基础环境（common 全节点，kube-bin/containerd 仅集群节点）→ Harbor → 推镜像 → CNI 二进制 → kubeadm init/join → add-on（Calico/Flannel + Ingress + Metrics + NFS Provisioner）→ upgrade-parameter → NFS Server。
 
 **跳过 Harbor**（使用已有仓库）：
 
@@ -787,9 +826,9 @@ ansible-playbook playbook/add_node.yml
 [master]   # 已有集群任一 Master（生成 token）
 ```
 
-**前提**：Harbor 可达、集群 Master 正常、`/etc/kubernetes/admin.conf` 可用。
+**执行内容**：preflight → common-node → kube-bin → containerd → CNI 二进制 →（可选）resource-allocatable → k8s-node 推镜像 → master 生成 `add_node.sh` → kubeadm join →（可选）resource-allocatable。
 
-**执行内容**：preflight → common → containerd → k8s-node 推镜像 → master 生成 `add_node.sh` → NFS → CNI → kubeadm join。
+**前提**：Harbor 可达、集群 Master 正常、`/etc/kubernetes/admin.conf` 可用；`hosts_add_node` 的 `[all:vars]` 须与主集群一致（尤其 `containerd_systemd_cgroup`、`kubelet_cgroup_driver`、`install_calico`）。
 
 ---
 
@@ -815,7 +854,7 @@ harbor_user=admin
 harbor_pwd=...
 ```
 
-**说明**：不含 containerd / K8s；Harbor 证书由 install 节点生成后 slurp 到 harbor 节点。后续部署 K8s 时可 `--skip-tags harbor`。
+**说明**：`harbor.yml` 仅在 `[harbor]` 组跑 preflight；不含 containerd / K8s。Harbor 证书由 install 节点生成后 slurp 到 harbor 节点。后续部署 K8s 时可 `--skip-tags harbor`。
 
 **首次部署或修改域名后**：
 
@@ -874,7 +913,7 @@ keepalived_vip=10.0.117.146
 install_keepalive=true
 ```
 
-**说明**：playbook 内 `common-node` 已注释，可按需取消注释做基础初始化。
+**说明**：`keepalive.yml` 仅在 `[keepalive]` 组跑 preflight；安装 Keepalived VIP。可按需在 playbook 中取消注释 `common-node` 做基础初始化。
 
 ---
 
@@ -937,7 +976,7 @@ ansible-playbook playbook/kubernetes-ha.yml --skip-tags etcd
 | `harbor` | Harbor SSL + docker-ce + Harbor 安装 |
 | `lb` | HAProxy / Keepalived（仅 HA playbook） |
 | `etcd` | 外部 etcd 证书与集群（nocontainer 时） |
-| `k8s` | 镜像导入、push、kubeadm init/join、upgrade-parameter |
+| `k8s` | 镜像导入、push、kubeadm init/join、**add-on**、upgrade-parameter |
 | `nfs` | 各节点 NFS Server 配置 |
 | `network` / `cni` | CNI plugins 二进制 |
 | `addon` | add-on 全部插件 |
@@ -1008,6 +1047,7 @@ ansible-playbook playbook/kubernetes-single.yml --ask-vault-pass
 ```bash
 ansible-playbook playbook/kubernetes-ha.yml --ask-vault-pass      # HA
 ansible-playbook playbook/add_node.yml --ask-vault-pass           # 扩容 Worker
+ansible-playbook playbook/reset-cluster.yml --ask-vault-pass    # 重置集群
 ```
 
 #### 4. 修改已加密变量
@@ -1035,6 +1075,45 @@ harbor_pwd={{ vault_harbor_pwd | default('你的Harbor密码') }}
 
 ---
 
+### 4.13 方式九：集群彻底重置（重部署前）
+
+**适用**：集群状态混乱、CNI/ kube-proxy 残留、需要从 0 到 1 重新跑 `kubernetes-single.yml` / `kubernetes-ha.yml`。
+
+```bash
+# 使用与主集群相同的 hosts（须含 k8s_master、k8s_node、install 组）
+ansible-playbook playbook/reset-cluster.yml
+# Vault 用户加 --ask-vault-pass
+```
+
+**可选变量**（`hosts` 或 `-e`）：
+
+| 变量 | 默认 | 说明 |
+|------|------|------|
+| `reset_full` | `true` | 彻底清理 kubeadm、CNI 网桥、ipvs/iptables 规则等 |
+| `reset_wipe_containerd` | `true` | 清空 `containerd_root` 数据；**重部署后须重新 push Harbor 镜像** |
+| `reset_wipe_nfs` | `true` | 清空 `nfs_path` 导出目录 |
+| `reset_clean_install_binaries` | `true` | 清理 install 节点误装的 kubectl/kubeadm/containerd |
+
+**执行范围**：
+
+| 目标 | 操作 |
+|------|------|
+| `k8s_master` / `k8s_node` | 调用 `tools/reset_k8s_cluster.sh`（`kubeadm reset`、CNI 清理、可选 wipe containerd） |
+| `install` | 清理 `deploy_tmp_k8s` join 脚本；可选 `--ops-k8s-bin` 移除误装二进制 |
+
+**典型重部署流程**：
+
+```bash
+ansible-playbook playbook/reset-cluster.yml
+bash tools/verify_manifest.sh
+ansible-playbook playbook/preflight.yml
+ansible-playbook playbook/kubernetes-single.yml   # 或 kubernetes-ha.yml
+```
+
+> 若 `reset_wipe_containerd=true`，Harbor 中镜像仍在，但节点本地 containerd 已空，playbook 的 `k8s-master` / `k8s-node` 会重新 import 并 push。
+
+---
+
 ## 5. 变量说明
 
 变量分两层：**`group_vars/all/vars.yml`（全局默认）** 与 **`hosts` 的 `[all:vars]`（按环境覆盖）**。
@@ -1053,11 +1132,14 @@ harbor_pwd={{ vault_harbor_pwd | default('你的Harbor密码') }}
 
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
-| `deploy_base_dir` | `/export/ops/k8s` | Ansible 项目解压路径 |
+| `deploy_base_dir` | `/export/k8s` | Ansible 项目解压路径 |
 | `containerd_version` | `1.7.22` | containerd 离线包版本 |
 | `containerd_root` | `/export/containerd` | containerd 数据根目录，写入 `config.toml` |
+| `containerd_systemd_cgroup` | `false` | containerd `SystemdCgroup`；Kylin 建议 `false` |
+| `kubelet_cgroup_driver` | `cgroupfs` | 须与 `containerd_systemd_cgroup` 一致 |
 | `kubernetes_version` | `1.28.15` | 集群版本，须与离线镜像 tag 一致 |
-| `kube_proxy_mode` | `ipvs` | kube-proxy 模式：`iptables` / `ipvs` |
+| `etcd_image_tag` | `3.5.9-0` | kubeadm 静态 etcd 镜像 tag，须与 Harbor push 一致 |
+| `kube_proxy_mode` | `iptables` | kube-proxy 模式：`iptables` / `ipvs` |
 | `kube_proxy_ipvs_scheduler` | `rr` | ipvs 调度算法（`rr` / `wrr` / `lc` 等） |
 | `kube_proxy_ipvs_strict_arp` | `true` | ipvs strictARP，Ingress/LB 场景建议开启 |
 | `project_root` | `{{ playbook_dir }}/..` | 项目根目录，preflight 离线包检查使用 |
@@ -1071,16 +1153,18 @@ harbor_pwd={{ vault_harbor_pwd | default('你的Harbor密码') }}
 | `install_ingress` | `true` | 是否部署 ingress-nginx |
 | `install_nfs` | `true` | 是否部署 NFS 客户端 Provisioner 与 nfs-server 角色 |
 | `coredns_replicas` | `2` | CoreDNS Deployment 副本数（单 Master 建议 `1`） |
+| `coredns_schedule_on_master` | `false` | 单副本时是否固定调度到首个 master |
 | `harbor_project_public` | `true` | Harbor 项目是否公开；`false` 时启用私有仓库认证 |
 | `harbor_image_pull_secret_name` | `harbor-registry` | 私有 Harbor 时各命名空间的 imagePullSecret 名称 |
 | `kubeadm_bootstrap_token` | `abcdef.0123456789abcdef` | 仅 `kubeadm init` 用；join 脚本由 `kubeadm token create` 动态生成 |
-| `enable_resource_allocatable` | `true` | kubelet 系统/K8s 资源预留 |
-| `kube_reserved_*` / `system_reserved_*` | 见 §5.7 | 资源预留配额 |
+| `enable_resource_allocatable` | `false` | kubelet 系统/K8s 资源预留；Kylin 小内存环境可保持 `false` |
+| `kube_reserved_*` / `system_reserved_*` | 见 §5.8 | 资源预留配额 |
+| `addon_*_resources` | 见 §5.9 | CoreDNS / Metrics / Ingress / NFS 的 requests/limits |
 
 ### 5.2 Inventory 常用变量（hosts `[all:vars]`）
 
 ```ini
-[all:vars]
+[all:vars] 
 # Harbor
 domain_name=harbor.deploy.local
 project_name=registry
@@ -1089,10 +1173,14 @@ harbor_pwd={{ vault_harbor_pwd | default('changeme') }}
 
 # containerd / K8s
 containerd_root=/export/containerd
+containerd_systemd_cgroup=false         # Kylin 建议 false
+kubelet_cgroup_driver=cgroupfs          # 须与 containerd_systemd_cgroup 一致
 # kubernetes_version=1.28.15          # 可选，覆盖 group_vars
+# etcd_image_tag=3.5.9-0              # 须与 Harbor etcd 镜像 tag 一致
 calico_version=v3.25.0                # 须与 Operator 内置 Calico 版本一致
 k8s_master_schedulable=false          # 单节点 all-in-one 可设 true
 coredns_replicas=1                    # 单 Master 建议 1；HA 建议 2+
+coredns_schedule_on_master=true       # 单副本时可固定到 master
 install_metrics=true
 install_ingress=true
 install_nfs=true
@@ -1103,8 +1191,8 @@ service_cidr=10.96.0.0/12
 etcd_local_dataDir=/export/etcd
 interface=ens33
 
-# kube-proxy（默认 ipvs，见 vars.yml）
-kube_proxy_mode=ipvs
+# kube-proxy（默认 iptables，见 vars.yml；生产可改 ipvs）
+kube_proxy_mode=iptables
 # kube_proxy_ipvs_scheduler=rr
 # kube_proxy_ipvs_strict_arp=true
 
@@ -1168,15 +1256,36 @@ harbor_pwd={{ vault_harbor_pwd | default('changeme') }}
 
 > 若 Harbor 项目**已是公开**且想改为私有，需在 Harbor UI 改为 Private，或删除项目后设 `harbor_project_public=false` 重新部署 push。
 
-> **containerd cgroup**：`config.toml.j2` 已设 `systemd_cgroup = true`，与 kubelet `--cgroup-driver=systemd` 一致。
+### 5.6 containerd cgroup 与 Kylin 兼容
 
-### 5.6 kube-proxy 模式
+`containerd_systemd_cgroup` 与 `kubelet_cgroup_driver` **必须成对一致**：
+
+| 场景 | `containerd_systemd_cgroup` | `kubelet_cgroup_driver` | 说明 |
+|------|----------------------------|-------------------------|------|
+| 标准 systemd 环境 | `true` | `systemd` | CentOS 7+/Ubuntu 等 |
+| **Kylin / 部分国产 OS** | **`false`** | **`cgroupfs`** | `/sys/fs/cgroup` 为 tmpfs 时，Worker 上带 limits 的 Pod 易报 `ENXIO` |
+
+**Kylin 典型症状**：
+
+- Flannel / Calico Pod 在 Worker 上 `CrashLoopBackOff`，日志含 `open /sys/fs/cgroup/.../memory.max: no such device`
+- Master 与 Worker 的 `/etc/containerd/config.toml` 中 `SystemdCgroup` 不一致
+
+**修复**：在 `group_vars/all/vars.yml` 或 `hosts` 统一设置：
+
+```ini
+containerd_systemd_cgroup=false
+kubelet_cgroup_driver=cgroupfs
+```
+
+修改后需 `systemctl restart containerd kubelet`，或 `reset-cluster.yml` 后全量重部署。`containerd` role 通过 `lineinfile` 幂等写入 `SystemdCgroup`。
+
+### 5.7 kube-proxy 模式
 
 通过 `kube_proxy_mode` 控制集群 Service 转发模式，在 **kubeadm init 配置** 与 **upgrade-parameter** 阶段写入 `kube-system/kube-proxy` ConfigMap 并滚动重启 DaemonSet。
 
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
-| `kube_proxy_mode` | `ipvs` | `iptables` 或 `ipvs` |
+| `kube_proxy_mode` | `iptables` | `iptables` 或 `ipvs`（生产高并发可改 `ipvs`） |
 | `kube_proxy_ipvs_scheduler` | `rr` | 仅 ipvs 生效 |
 | `kube_proxy_ipvs_strict_arp` | `true` | 仅 ipvs 生效；配合 Ingress 建议 true |
 
@@ -1190,17 +1299,17 @@ harbor_pwd={{ vault_harbor_pwd | default('changeme') }}
 | 集群就绪后 | `roles/upgrade-parameter/templates/kube-proxy-configmap.yaml.j2`（完整 ConfigMap manifest，`kubectl apply`） |
 | 节点内核模块 | `roles/common/tasks/kube-proxy-sysctl.yml`（`ipvs` 时加载 `ip_vs` 等） |
 
-切换为 `iptables` 时在 `hosts` 设 `kube_proxy_mode=iptables`；`common` 会跳过 ipvs 模块加载。
+切换为 `ipvs` 时在 `hosts` 设 `kube_proxy_mode=ipvs`；`common` 会加载 `ip_vs` 等内核模块。
 
 部署后 rendered 文件位于 Master 节点 `/root/sshm/kube-proxy-configmap.yaml`，便于审计与手工 `kubectl apply -f`。
 
-### 5.7 kubelet 资源预留（resource-allocatable）
+### 5.8 kubelet 资源预留（resource-allocatable）
 
 通过 `enable_resource_allocatable` 为 kubelet 配置系统/集群资源预留，避免业务 Pod 挤占 kubelet 与系统组件资源。
 
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
-| `enable_resource_allocatable` | `true` | 设为 `false` 跳过 |
+| `enable_resource_allocatable` | `false` | 设为 `true` 启用；Kylin 小内存节点可先保持 `false` |
 | `kube_reserved_cpu` | `500m` | 预留给 K8s 组件 |
 | `kube_reserved_memory` | `2Gi` | |
 | `system_reserved_cpu` | `600m` | 预留给 OS |
@@ -1216,7 +1325,39 @@ harbor_pwd={{ vault_harbor_pwd | default('changeme') }}
 
 已接入 playbook：`kubernetes-single.yml`、`kubernetes-ha.yml`、`add_node.yml`（tag `base`/`k8s`）。
 
-### 5.8 幂等与重跑说明
+### 5.9 Addon 工作负载 resources
+
+在 `group_vars/all/vars.yml` 中可为各 Addon 配置 `requests` / `limits`，由 add-on 模板渲染：
+
+| 变量 | 默认 limits（摘要） | 说明 |
+|------|---------------------|------|
+| `addon_coredns_resources` | memory 170Mi | 通过 `coredns-resources-patch.yaml.j2` patch Deployment |
+| `addon_metrics_server_resources` | cpu 200m, memory 400Mi | metrics-server Deployment |
+| `addon_ingress_nginx_resources` | cpu 500m, memory 512Mi | ingress-nginx controller |
+| `addon_nfs_provisioner_resources` | cpu 200m, memory 256Mi | NFS subdir external provisioner |
+
+CoreDNS 在 Worker 上若因 memory limit 启动失败，可临时调大 `addon_coredns_resources.limits.memory`，或设 `coredns_schedule_on_master=true` 将单副本固定在 Master。
+
+Flannel DaemonSet 模板（`kube-flannel.yaml.j2`）内置 CPU/内存 limits，与 CNI 选型无关。
+
+### 5.10 kubectl 命令补全
+
+`k8s-master` role 在 init 完成后执行 `kubectl-completion.yml`：
+
+- 安装 `bash-completion` RPM（Kylin 离线包）
+- 执行 `kubectl completion bash` 写入 `/etc/bash_completion.d/kubectl`
+- 清理旧的 `.bashrc` / `profile.d` 写法（Kylin 登录 shell 不加载 profile.d 时无效）
+
+**验证**（新开 SSH 会话）：
+
+```bash
+type _kubectl
+kubectl get no<Tab>
+```
+
+若补全无效，确认 `/etc/bash_completion.d/kubectl` 存在且 `rpm -q bash-completion` 已安装。
+
+### 5.11 幂等与重跑说明
 
 - **kubeadm init/join**：检测 `/etc/kubernetes/admin.conf` / `kubelet.conf`，已初始化/已加入则跳过
 - **kube-proxy / upgrade-parameter**：`lineinfile` 使用 `regexp` 幂等；kube-proxy 通过 `kube-proxy-configmap.yaml.j2` 全量 apply
@@ -1224,7 +1365,8 @@ harbor_pwd={{ vault_harbor_pwd | default('changeme') }}
 - **resource-allocatable**：`blockinfile` marker 幂等；重复执行不会叠加预留配置
 - **Harbor**：首次 `install.sh`，已安装则 `docker-compose up -d`；push 前等待 `/api/v2.0/health`，已存在镜像跳过 push
 - **NFS 服务端**：仅在 `nfs_use_local` 的首个 master（或 `nfs_server` 指定主机）安装
-- **addon**：CNI 失败会 `fail` 终止；ingress/coredns 仅在 manifest 变更时重启；使用 `kubectl wait` 等待就绪
+- **addon**：部署前清理 stale CNI 网桥（`cni0` 等）；CNI 失败会 `fail` 终止；使用 `kubectl wait` 等待就绪
+- **reset**：`reset-cluster.yml` + `reset_k8s_cluster.sh` 可重复执行；`reset_wipe_containerd=true` 后须重跑主 playbook push 镜像
 - **扩容**：`hosts_add_node` 须复制主集群 `[all:vars]`；`add_node.yml` 不再在 worker 上装 NFS 服务端
 
 ---
@@ -1236,6 +1378,9 @@ kubectl get nodes
 kubectl get pods -A
 calicoctl node status          # Calico 时
 kubectl get sc                 # NFS StorageClass
+
+# kubectl 补全（新开终端）
+type _kubectl
 ```
 
 ---
@@ -1252,6 +1397,7 @@ k8s/
 │   ├── kubernetes-single.yml  # 单 Master 全量部署
 │   ├── kubernetes-ha.yml      # 三 Master HA 全量部署
 │   ├── add_node.yml           # Worker 扩容
+│   ├── reset-cluster.yml      # 集群彻底重置
 │   ├── harbor.yml             # 单独 Harbor
 │   ├── haproxy.yml            # 单独 HAProxy
 │   ├── keepalive.yml          # 单独 Keepalived VIP
@@ -1263,6 +1409,7 @@ k8s/
     ├── generate_manifest.sh   # Linux 生成清单
     ├── enrich_manifest.py     # 补充 component_versions 元数据
     ├── verify_manifest.sh     # Linux 校验清单
+    ├── reset_k8s_cluster.sh   # 节点/ops 清理脚本（Ansible 调用）
     └── generate_manifest.ps1  # Windows 生成清单
 ```
 
@@ -1307,16 +1454,37 @@ A: 证书由 `[install]` 组节点上的 `harbor-ssl` 生成；`harbor` role 会
 A: join 脚本保存在 install 节点的 `{{ deploy_tmp_k8s }}/` 下，join role 从 install 节点读取，无需控制机本地路径。
 
 **Q: kube-proxy 如何指定 iptables / ipvs 模式？**  
-A: 在 `hosts` 或 `vars.yml` 设置 `kube_proxy_mode=ipvs`（默认）或 `iptables`。kubeadm 配置与 `upgrade-parameter` 会通过 `kube-proxy-configmap.yaml.j2` 写入 ConfigMap 并 rollout。详见 §5.6。
+A: 在 `hosts` 或 `vars.yml` 设置 `kube_proxy_mode=iptables`（当前默认）或 `ipvs`。kubeadm 配置与 `upgrade-parameter` 会通过 `kube-proxy-configmap.yaml.j2` 写入 ConfigMap 并 rollout。详见 §5.7。
 
 **Q: kubelet 资源预留如何配置？**  
-A: 默认 `enable_resource_allocatable=true`，可在 `hosts` 调整 `kube_reserved_*` / `system_reserved_*`。kubeadm init 与 `resource-allocatable` role 双路径写入。详见 §5.7。
+A: 默认 `enable_resource_allocatable=false`；设为 `true` 后可在 `hosts` 调整 `kube_reserved_*` / `system_reserved_*`。kubeadm init 与 `resource-allocatable` role 双路径写入。详见 §5.8。
 
 **Q: HA 环境 apiserver 连接失败**  
 A: 确认 `lb` 与 `keepalived_vip` 或 HAProxy 地址一致（`hosts_ha` 已默认引用 `keepalived_vip`）。
 
 **Q: NFS PVC Pending**  
 A: 检查 `nfs_use_local` / `nfs_server`、`nfs_path`，以及各节点 `nfs-server` role 是否成功。
+
+**Q: Flannel / CNI Pod 在 Worker 上 CrashLoop，日志含 cgroup ENXIO？**  
+A: 多为 **Master 与 Worker 的 containerd cgroup 配置不一致**。Kylin 环境在 `vars.yml` 或 `hosts` 统一设 `containerd_systemd_cgroup=false`、`kubelet_cgroup_driver=cgroupfs`，reset 后重部署。详见 §5.6。
+
+**Q: CoreDNS 只有 1 个 Pod / Worker 上 CoreDNS 起不来？**  
+A: 单 Master 可在 `hosts` 设 `coredns_replicas=1`；kubeadm 默认 2 副本，add-on 会 scale 到目标值。Worker 上若 memory limit 导致失败，调大 `addon_coredns_resources` 或设 `coredns_schedule_on_master=true`。详见 §5.9。
+
+**Q: Worker join 后 kube-proxy ConfigMap YAML 解析失败？**  
+A: 确认 playbook 中 **add-on 在 upgrade-parameter 之前**（当前 `kubernetes-single.yml` / `kubernetes-ha.yml` 已调整）。若手动分 tag 部署，先 `--tags addon` 再跑 upgrade-parameter。
+
+**Q: 重部署前如何彻底清理集群？**  
+A: 使用 `ansible-playbook playbook/reset-cluster.yml`。默认 `reset_wipe_containerd=true` 会清空 containerd 数据，之后须重跑主 playbook 以 push 镜像。详见 §4.13。
+
+**Q: install 节点上误装了 kubectl / containerd？**  
+A: `reset-cluster.yml` 在 install 组执行 `--ops-k8s-bin` 清理；或手动 `bash tools/reset_k8s_cluster.sh --ops-k8s-bin`。
+
+**Q: kubectl Tab 补全不生效？**  
+A: 补全脚本在 `/etc/bash_completion.d/kubectl`，需 `bash-completion` 包与新开 SSH 会话。详见 §5.10。
+
+**Q: etcd 静态 Pod ImagePullBackOff / tag 不匹配？**  
+A: 确认 `etcd_image_tag` 与 Harbor 中 push 的 etcd 镜像 tag 一致（离线包 `etcd.v3.5.9.tar` 对应 `3.5.9-0`）。
 
 **Q: 从 Gitee 克隆后 preflight 报离线包 MISSING？**  
 A: Git 仓库**仅含 Ansible 代码**，不含 `roles/*/files/` 大文件。请按 [§0.2](#02-离线大包不在-git-中) 补全离线包并执行 `bash tools/verify_manifest.sh`。

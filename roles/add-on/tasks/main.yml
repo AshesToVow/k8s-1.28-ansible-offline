@@ -97,6 +97,22 @@
 
 - name: Deploy Kubernetes network plugin
   block:
+    - name: 清理各节点残留 CNI 网桥与状态（Flannel）
+      shell: |
+        set -o pipefail
+        for dev in cni0 flannel.1 cbr0; do
+          ip link set "$dev" down 2>/dev/null || true
+          ip link del "$dev" 2>/dev/null || true
+        done
+        rm -rf /var/lib/cni/flannel /var/lib/cni/networks /run/flannel/subnet.env
+      args:
+        executable: /bin/bash
+      delegate_to: "{{ item }}"
+      loop: "{{ (groups['k8s_master'] | default([])) + (groups['k8s_node'] | default([])) | unique }}"
+      when: not (install_calico | default(true) | bool)
+      changed_when: false
+      tags: [addon, network]
+
     - name: 部署 Flannel 网络
       command: kubectl apply -f /root/sshm/kube-flannel.yaml
       when: not install_calico_bool
@@ -242,9 +258,54 @@
   when: (coredns_current_replicas.stdout | default('') | trim) != (coredns_replicas | default(2) | string)
   tags: [addon]
 
-- name: restart coredns when replicas changed
-  shell: kubectl rollout restart deploy -n kube-system coredns
-  when: coredns_scale is changed
+- name: set coredns master node hostname
+  set_fact:
+    coredns_master_hostname: "{{ hostvars[groups['k8s_master'][0]]['hostname'] | default(groups['k8s_master'][0]) }}"
+  tags: [addon]
+
+- name: render coredns resources patch
+  template:
+    src: coredns-resources-patch.yaml.j2
+    dest: /root/sshm/coredns-resources-patch.yaml
+    mode: '0644'
+  tags: [addon]
+
+- name: apply coredns resource limits
+  shell: kubectl patch deployment coredns -n kube-system --type=strategic --patch-file /root/sshm/coredns-resources-patch.yaml
+  register: coredns_resources_patch
+  changed_when: "'deployment.apps/coredns patched' in coredns_resources_patch.stdout"
+  tags: [addon]
+
+- name: schedule coredns on first master when single replica
+  shell: |
+    kubectl patch deployment coredns -n kube-system --type='merge' -p "$(cat <<EOF
+    {
+      "spec": {
+        "template": {
+          "spec": {
+            "nodeSelector": {
+              "kubernetes.io/hostname": "{{ coredns_master_hostname }}"
+            }
+          }
+        }
+      }
+    }
+    EOF
+    )"
+  register: coredns_master_patch
+  changed_when: "'deployment.apps/coredns patched' in coredns_master_patch.stdout"
+  when:
+    - (coredns_replicas | default(2) | int) == 1
+    - coredns_schedule_on_master | default(true) | bool
+  tags: [addon]
+
+- name: wait for coredns rollout
+  shell: kubectl rollout status deployment/coredns -n kube-system --timeout=300s
+  when: >
+    (coredns_scale is changed) or
+    (coredns_resources_patch is changed) or
+    (coredns_master_patch is changed)
+  changed_when: false
   tags: [addon]
 
 - name: delete ValidatingWebhookConfiguration when ingress changed

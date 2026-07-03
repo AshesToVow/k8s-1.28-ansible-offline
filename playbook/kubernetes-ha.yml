@@ -19,6 +19,11 @@
   roles:
     - { role: common }
     - { role: common-ha }
+
+- name: Install Kubernetes binaries on cluster nodes
+  hosts: k8s_master:k8s_node
+  tags: [base, always]
+  roles:
     - { role: kube-bin }
 
 - name: Initialization deploy directories
@@ -48,7 +53,7 @@
     - { role: harbor-ssl }
 
 - name: Install containerd
-  hosts: all_hosts
+  hosts: k8s_master:k8s_node
   tags: [base, always]
   roles:
     - { role: containerd }
@@ -141,6 +146,12 @@
     - role: resource-allocatable
       when: enable_resource_allocatable | default(true) | bool
 
+- name: Deploy add-on
+  hosts: kubeadm_master1
+  tags: [k8s, addon, calico, ingress, metrics]
+  roles:
+    - { role: add-on }
+
 - name: Upgrade cluster parameter
   hosts: k8s_master
   serial: 1
@@ -167,9 +178,3 @@
   tags: [k8s]
   roles:
     - { role: unscheduler }
-
-- name: Deploy add-on
-  hosts: kubeadm_master1
-  tags: [addon, calico, ingress, metrics]
-  roles:
-    - { role: add-on }

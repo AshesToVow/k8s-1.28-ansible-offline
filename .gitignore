@@ -6,6 +6,7 @@ ansible.log
 
 # 敏感文件（勿提交）
 group_vars/all/vault.yml
+.vault_pass
 id_rsa
 id_rsa.pub
 *.pem

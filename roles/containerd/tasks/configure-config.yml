@@ -1,0 +1,74 @@
+---
+# 使用 containerd 官方 default 配置，再按需 patch（与 containerd config default 一致）
+- name: 生成 containerd 默认 config.toml
+  shell: containerd config default > /etc/containerd/config.toml
+  args:
+    executable: /bin/bash
+  notify: restart containerd
+
+- name: 确保 CRI 插件未被禁用
+  replace:
+    path: /etc/containerd/config.toml
+    regexp: 'disabled_plugins\s*=\s*\["cri"\]'
+    replace: 'disabled_plugins = []'
+  notify: restart containerd
+
+- name: 设置 containerd 数据目录
+  replace:
+    path: /etc/containerd/config.toml
+    regexp: '^root = "/var/lib/containerd"'
+    replace: 'root = "{{ containerd_root }}"'
+  notify: restart containerd
+
+- name: 设置 pause sandbox 镜像
+  replace:
+    path: /etc/containerd/config.toml
+    regexp: '^\s*sandbox_image = ".*"'
+    replace: '    sandbox_image = "{{ domain_name }}/{{ project_name }}/pause:3.9"'
+  notify: restart containerd
+
+- name: 设置 runc SystemdCgroup（须与 kubelet cgroupDriver 一致）
+  lineinfile:
+    path: /etc/containerd/config.toml
+    regexp: '^\s*SystemdCgroup\s*='
+    line: '            SystemdCgroup = {{ containerd_systemd_cgroup | default(true) | bool | lower }}'
+    insertafter: '^\s*\[plugins\."io\.containerd\.grpc\.v1\.cri"\.containerd\.runtimes\.runc\.options\]'
+  notify: restart containerd
+
+- name: 移除 cri 插件级 systemd_cgroup（已在 runc.options 显式配置 SystemdCgroup）
+  replace:
+    path: /etc/containerd/config.toml
+    regexp: '^\s*systemd_cgroup\s*=.*$'
+    replace: ''
+  notify: restart containerd
+
+- name: 注入 Harbor registry mirror 与 TLS 配置
+  blockinfile:
+    path: /etc/containerd/config.toml
+    marker: "# {mark} ANSIBLE MANAGED HARBOR REGISTRY"
+    block: |
+      [plugins."io.containerd.grpc.v1.cri".registry.mirrors."{{ domain_name }}"]
+        endpoint = ["https://{{ domain_name }}"]
+
+      [plugins."io.containerd.grpc.v1.cri".registry.configs."{{ domain_name }}".tls]
+        ca_file = "{{ containerd_harbor_ca_path }}"
+  notify: restart containerd
+
+- name: 注入 Harbor registry 认证配置（私有项目）
+  blockinfile:
+    path: /etc/containerd/config.toml
+    marker: "# {mark} ANSIBLE MANAGED HARBOR AUTH"
+    block: |
+      [plugins."io.containerd.grpc.v1.cri".registry.configs."{{ domain_name }}".auth]
+        username = "{{ harbor_user }}"
+        password = "{{ harbor_pwd }}"
+  when: not harbor_project_public | default(true) | bool
+  notify: restart containerd
+
+- name: 移除 Harbor registry 认证配置（公开项目）
+  blockinfile:
+    path: /etc/containerd/config.toml
+    marker: "# {mark} ANSIBLE MANAGED HARBOR AUTH"
+    state: absent
+  when: harbor_project_public | default(true) | bool
+  notify: restart containerd

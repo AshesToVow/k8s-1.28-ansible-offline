@@ -31,7 +31,7 @@ master_harbor_push:
   - { match: "node-exporter", name: "node-exporter:v1.8.2" }
   - { match: "pause:", name: "pause:3.9" }
   - { match: "kube-rbac-proxy", name: "kube-rbac-proxy:v0.18.0" }
-  - { match: "etcd:", name: "etcd:3.5.9-0" }
+  - { match: "etcd:", name: "etcd:{{ etcd_image_tag }}" }
   - { match: "calico/cni", name: "cni:{{ calico_version }}" }
   - { match: "calico/node", name: "node:{{ calico_version }}" }
   - { match: "tigera/operator", name: "operator:{{ calico_operator_version }}" }

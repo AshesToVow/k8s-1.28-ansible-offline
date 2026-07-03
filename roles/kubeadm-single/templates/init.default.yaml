@@ -22,24 +22,36 @@ apiVersion: kubeadm.k8s.io/v1beta3
 kind: ClusterConfiguration
 apiServer:
   timeoutForControlPlane: 4m0s
+  extraArgs:
+    service-node-port-range: "1-65535"
+controllerManager:
+  extraArgs:
+    bind-address: "0.0.0.0"
+{% if not install_calico | default(true) | bool %}
+    allocate-node-cidrs: "true"
+    cluster-cidr: "{{ pod_cidr }}"
+{% endif %}
 certificatesDir: /etc/kubernetes/pki
 clusterName: kubernetes
-controllerManager: {}
-dns: {}
+dns:
+  replicas: {{ coredns_replicas | default(2) }}
 etcd:
   local:
     dataDir: {{ etcd_local_dataDir }}
+    imageTag: {{ etcd_image_tag }}
 imageRepository: "{{ domain_name }}/{{ project_name }}"
 kubernetesVersion: {{ kubernetes_version }}
 networking:
   dnsDomain: cluster.local
   podSubnet: {{ pod_cidr }}
   serviceSubnet: {{ service_cidr }}
-scheduler: {}
+scheduler:
+  extraArgs:
+    bind-address: "0.0.0.0"
 ---
 apiVersion: kubelet.config.k8s.io/v1beta1
 kind: KubeletConfiguration
-cgroupDriver: systemd
+cgroupDriver: {{ kubelet_cgroup_driver | default('systemd') }}
 failSwapOn: false
 {% if enable_resource_allocatable | default(true) | bool %}
 enforceNodeAllocatable:

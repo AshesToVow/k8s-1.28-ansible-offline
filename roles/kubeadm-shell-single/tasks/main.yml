@@ -1,4 +1,19 @@
 ---
+- name: wait for apiserver before creating join token
+  wait_for:
+    host: 127.0.0.1
+    port: 6443
+    delay: 5
+    timeout: 300
+
+- name: wait for kubernetes API before creating join token
+  shell: kubectl --kubeconfig=/etc/kubernetes/admin.conf get nodes
+  register: join_api_ready
+  retries: 30
+  delay: 10
+  until: join_api_ready.rc == 0
+  changed_when: false
+
 - name: get kubeadm node join command
   shell: kubeadm token create --print-join-command
   register: node_join

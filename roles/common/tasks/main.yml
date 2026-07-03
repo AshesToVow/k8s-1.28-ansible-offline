@@ -64,26 +64,30 @@
 
 - name: stop service
   service:
-        name: '{{ item }}'
-        state: stopped
-        enabled: no
-  ignore_errors: true
+    name: '{{ item }}'
+    state: stopped
+    enabled: no
+  register: stop_svc_result
   with_items:
-        - postfix
-        - firewalld
-        - nscd
-        - dnsmasq
+    - postfix
+    - firewalld
+    - nscd
+    - dnsmasq
+  failed_when: false
+  changed_when: stop_svc_result is changed
 
 - name: ensure time sync service is running
   service:
     name: "{{ item }}"
     state: started
     enabled: yes
+  register: time_sync_result
   loop:
     - chronyd
     - chrony
     - ntpd
-  ignore_errors: true
+  failed_when: false
+  changed_when: time_sync_result is changed
 
 - name: start service
   service:

@@ -1,0 +1,6 @@
+# crictl 连接 containerd CRI（K8s 1.28 / cri-tools 1.28 使用 CRI v1）
+runtime-endpoint: unix:///run/containerd/containerd.sock
+image-endpoint: unix:///run/containerd/containerd.sock
+timeout: 10
+debug: false
+pull-image-on-create: false

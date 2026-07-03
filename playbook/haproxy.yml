@@ -1,10 +1,13 @@
 ---
-- name: Initialization common module
+# 单独部署 HAProxy（LB 节点，不安装 K8s/containerd）
+- name: Initialize HAProxy node baseline
   hosts: haproxy
+  tags: [base, haproxy]
   roles:
-        - { role: common-node }
+    - { role: common-node }
 
-- name: Install haproxy
+- name: Install HAProxy
   hosts: haproxy
+  tags: [haproxy]
   roles:
-        - { role: haproxy }
+    - { role: haproxy }

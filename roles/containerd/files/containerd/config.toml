@@ -1,5 +1,7 @@
-# 注意：此文件仅为 containerd 默认配置参考，部署时不使用。
-# 实际生效配置由 roles/containerd/templates/config.toml.j2 渲染到 /etc/containerd/config.toml
+# 参考：containerd 1.7.x 默认配置（containerd config default 导出）
+# 部署时不直接使用本文件；由 roles/containerd/tasks/configure-config.yml 在目标机执行
+#   containerd config default > /etc/containerd/config.toml
+# 再 patch：root、sandbox_image、SystemdCgroup、Harbor registry 等
 # 变量：containerd_root、domain_name、project_name、harbor_project_public 等
 disabled_plugins = []
 imports = []

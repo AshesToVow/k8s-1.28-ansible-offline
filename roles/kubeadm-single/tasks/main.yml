@@ -12,9 +12,31 @@
     path: /etc/kubernetes/admin.conf
   register: k8s_init
 
+- name: repair control plane when apiserver is down on existing cluster
+  import_tasks: repair-control-plane.yml
+  when: k8s_init.stat.exists
+
 - name: create k8s cluster
   shell: kubeadm init --config init.default.yaml --upload-certs --v=5
   register: result
+  when: not k8s_init.stat.exists
+
+- name: wait for apiserver after kubeadm init
+  wait_for:
+    host: 127.0.0.1
+    port: 6443
+    delay: 5
+    timeout: 300
+  when: not k8s_init.stat.exists
+
+- name: wait for kubernetes API after kubeadm init
+  shell: kubectl --kubeconfig=/etc/kubernetes/admin.conf get nodes
+  register: kubeadm_init_api
+  retries: 30
+  delay: 10
+  until: kubeadm_init_api.rc == 0
+  changed_when: false
+  failed_when: false
   when: not k8s_init.stat.exists
 
 - name: deploy log on install node
@@ -34,3 +56,6 @@
   shell: \cp -f /etc/kubernetes/admin.conf /root/.kube/config
   args:
     executable: /bin/bash
+
+- name: refresh kubectl bash completion after init
+  import_tasks: ../../k8s-master/tasks/kubectl-completion.yml

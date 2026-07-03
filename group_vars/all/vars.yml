@@ -1,6 +1,6 @@
 ---
 # Ansible 部署根目录（解压后的 k8s 目录绝对路径）
-deploy_base_dir: /export/ops/k8s
+deploy_base_dir: /export/k8s
 
 # Ansible 项目根目录（playbook 位于 playbook/ 子目录；preflight 离线包检查使用）
 project_root: "{{ playbook_dir }}/.."
@@ -14,19 +14,29 @@ deploy_tmp_etcd: "{{ deploy_base_dir }}/tmp/etcd"
 containerd_version: "1.7.22"
 # 数据根目录，可在 inventory [all:vars] 覆盖（建议与 mount_dir 一致的大盘路径）
 containerd_root: "/export/containerd"
+# Harbor 私有 CA（containerd / k8s-master / k8s-node 跨 play 共用，须在 group_vars 定义）
+containerd_harbor_ca_path: "/etc/containerd/certs/harbor-ca.crt"
 
 # Kubernetes 集群版本（须与离线镜像 tag、kube-bin 二进制及 kube{{ kubernetes_version }}.tar.gz 内 RPM 一致）
 kubernetes_version: "1.28.15"
+# etcd 静态 Pod 镜像 tag（须与 Harbor 中 push 的 etcd 一致；离线包为 etcd.v3.5.9.tar 时用 3.5.9-0）
+# 查看 kubeadm 默认值: kubeadm config images list --kubernetes-version v{{ kubernetes_version }}
+etcd_image_tag: "3.5.9-0"
+
+# containerd runc 是否使用 systemd cgroup（须与 kubelet cgroupDriver 一致）
+# Kylin 等 stat /sys/fs/cgroup 为 tmpfs 的环境，worker 带 limits 的 Pod 易报 ENXIO，建议 false + kubelet_cgroup_driver=cgroupfs
+containerd_systemd_cgroup: false
+kubelet_cgroup_driver: cgroupfs
 
 # kube-proxy 模式：iptables | ipvs（生产推荐 ipvs；须节点加载 ip_vs 内核模块）
-kube_proxy_mode: ipvs
+kube_proxy_mode: iptables
 # ipvs 模式调度算法：rr | wrr | lc | wlc | lblc | lblcr | dh | sh | sed | nq
 kube_proxy_ipvs_scheduler: rr
 # kube-proxy ipvs strictARP：Ingress/LB 场景建议 true
 kube_proxy_ipvs_strict_arp: true
 
 # kubelet 系统/集群资源预留（enable_resource_allocatable=false 可关闭）
-enable_resource_allocatable: true
+enable_resource_allocatable: false
 kube_reserved_cpu: 500m
 kube_reserved_memory: 2Gi
 kube_reserved_ephemeral_storage: 5Gi
@@ -45,14 +55,14 @@ cni_plugins_version: "v1.6.2"
 ingress_nginx_version: "v1.9.6"
 
 # Harbor 证书：设为 true 时删除旧证书并重新生成（首次部署或修改 domain_name 后设为 true，完成后改回 false）
-harbor_force_regenerate_certs: false
+harbor_force_regenerate_certs: true
 
 # preflight 最低要求
-preflight_min_memory_mb: 2048
+preflight_min_memory_mb: 1024
 preflight_min_vcpus: 2
 
 # Master 是否允许调度业务 Pod（true 时 kubeadm 去掉 control-plane 污点）
-k8s_master_schedulable: false
+k8s_master_schedulable: true
 
 # Addon 开关（false 时跳过对应 Harbor push 与 kubectl apply）
 install_metrics: true
@@ -60,12 +70,43 @@ install_ingress: true
 install_nfs: true
 
 # Harbor 项目是否公开（false=私有，需 containerd auth + imagePullSecrets）
-harbor_project_public: true
+harbor_project_public: false
 harbor_image_pull_secret_name: harbor-registry
 harbor_image_pull_secret_email: admin@harbor.local
 
 # CoreDNS 副本数（HA 建议 2+，单 Master 可设为 1）
-coredns_replicas: 2
+coredns_replicas: 1
+# 单副本时固定调度到首个 master（可选，默认 false 由调度器决定）
+coredns_schedule_on_master: true
+
+# Addon 工作负载 resources（requests + limits）
+addon_coredns_resources:
+  requests:
+    cpu: 100m
+    memory: 70Mi
+  limits:
+    memory: 170Mi
+addon_metrics_server_resources:
+  requests:
+    cpu: 100m
+    memory: 200Mi
+  limits:
+    cpu: 200m
+    memory: 400Mi
+addon_nfs_provisioner_resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 200m
+    memory: 256Mi
+addon_ingress_nginx_resources:
+  requests:
+    cpu: 100m
+    memory: 90Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
 
 # 可选：独立 ops-dns（集群内自定义 DNS，默认关闭）
 install_ops_dns: false

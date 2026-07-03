@@ -55,28 +55,71 @@ prepare_kube_dir() {
     exit 1
   fi
 
-  log "Remove old kubectl/kubeadm/kubelet RPMs"
+  log "Remove old kubectl/kubeadm/kubelet and stale k8s dependency RPMs"
   find "${KUBE_DIR}" -maxdepth 1 -type f \( \
     -name '*kubectl-*' -o -name '*kubeadm-*' -o -name '*kubelet-*' \
+    -o -name '*cri-tools-*' -o -name '*kubernetes-cni-*' \
   \) -delete
 
-  if ! [[ -f "${KUBE_DIR}/install.sh" ]]; then
-    cp "${ROOT}/roles/kube-bin/files/kube/install.sh" "${KUBE_DIR}/install.sh"
+  local install_src="${ROOT}/roles/kube-bin/files/kube/install.sh"
+  if [[ ! -f "${install_src}" ]]; then
+    echo "ERROR: missing ${install_src}" >&2
+    exit 1
   fi
+  if [[ ! "${install_src}" -ef "${KUBE_DIR}/install.sh" ]]; then
+    cp -f "${install_src}" "${KUBE_DIR}/install.sh"
+  fi
+  chmod +x "${KUBE_DIR}/install.sh"
+}
+
+RPM_LISTING=""
+
+fetch_rpm_listing() {
+  if [[ -z "${RPM_LISTING}" ]]; then
+    RPM_LISTING="$(curl -fsSL "${RPM_BASE}/")"
+  fi
+}
+
+download_rpm_match() {
+  local pkg="$1"
+  local name=""
+  fetch_rpm_listing
+  # kubeadm/kubectl/kubelet: 精确匹配 1.28.15
+  name="$(grep -oE "${pkg}-${K8S_VERSION}[^\"<>]*\\.x86_64\\.rpm" <<<"${RPM_LISTING}" 2>/dev/null | sort -V | tail -1 || true)"
+  if [[ -z "${name}" ]]; then
+    # cri-tools-1.28.0-150500.1.1 等
+    name="$(grep -oE "${pkg}-${K8S_MINOR}\\.[0-9]+[^\"<>]*\\.x86_64\\.rpm" <<<"${RPM_LISTING}" 2>/dev/null | sort -V | tail -1 || true)"
+  fi
+  if [[ -z "${name}" ]]; then
+    # kubernetes-cni-1.2.0-150500.2.1 等独立版本号
+    name="$(grep -oE "${pkg}-[0-9][^\"<>]*\\.x86_64\\.rpm" <<<"${RPM_LISTING}" 2>/dev/null | sort -V | tail -1 || true)"
+  fi
+  if [[ -z "${name}" ]]; then
+    case "${pkg}" in
+      cri-tools)
+        name="cri-tools-1.28.0-150500.1.1.x86_64.rpm"
+        ;;
+      kubernetes-cni)
+        name="kubernetes-cni-1.2.0-150500.2.1.x86_64.rpm"
+        ;;
+    esac
+    if [[ -n "${name}" ]]; then
+      log "  fallback ${name}"
+    fi
+  fi
+  if [[ -z "${name}" ]]; then
+    echo "ERROR: RPM not found: ${pkg} at ${RPM_BASE}/" >&2
+    echo "Hint: curl -fsSL ${RPM_BASE}/ | grep ${pkg}" >&2
+    exit 1
+  fi
+  curl -fsSL "${RPM_BASE}/${name}" -o "${KUBE_DIR}/${name}"
+  log "  ${name}"
 }
 
 download_rpms() {
   log "Download RPMs from ${RPM_BASE}/"
-  for pkg in kubeadm kubectl kubelet; do
-    local name
-    name="$(curl -fsSL "${RPM_BASE}/" | grep -oE "${pkg}-${K8S_VERSION}[^\"<>]*\\.x86_64\\.rpm" | sort -V | tail -1)"
-    if [[ -z "${name}" ]]; then
-      echo "ERROR: RPM not found: ${pkg}-${K8S_VERSION} at ${RPM_BASE}/" >&2
-      echo "Try KUBE_MIRROR=tsinghua or check kubernetes_version." >&2
-      exit 1
-    fi
-    curl -fsSL "${RPM_BASE}/${name}" -o "${KUBE_DIR}/${name}"
-    log "  ${name}"
+  for pkg in kubeadm kubectl kubelet cri-tools kubernetes-cni; do
+    download_rpm_match "${pkg}"
   done
 }
 
@@ -106,6 +149,22 @@ extract_bin_from_rpm() {
   rm -rf "${tmp}"
 }
 
+verify_binary_version() {
+  local bin="$1"
+  shift
+  local out
+  if ! out="$("${bin}" "$@" 2>&1)"; then
+    echo "ERROR: failed to run: ${bin} $*" >&2
+    echo "${out}" >&2
+    exit 1
+  fi
+  if ! grep -q "v${K8S_VERSION}" <<<"${out}"; then
+    echo "ERROR: version mismatch for ${bin} $* (expected v${K8S_VERSION}):" >&2
+    echo "${out}" >&2
+    exit 1
+  fi
+}
+
 extract_binaries() {
   log "Extract kubeadm/kubectl/kubelet binaries from RPM (same version as tar)"
   for pkg in kubeadm kubectl kubelet; do
@@ -115,16 +174,34 @@ extract_binaries() {
     log "  ${FILES_DIR}/${pkg}"
   done
 
-  "${FILES_DIR}/kubeadm" version -o short | grep -q "v${K8S_VERSION}"
-  "${FILES_DIR}/kubectl" version --client -o short | grep -q "v${K8S_VERSION}"
-  "${FILES_DIR}/kubelet" --version | grep -q "v${K8S_VERSION}"
+  # kubectl version 仅支持 -o yaml|json，勿用 -o short
+  verify_binary_version "${FILES_DIR}/kubeadm" version
+  verify_binary_version "${FILES_DIR}/kubectl" version --client
+  verify_binary_version "${FILES_DIR}/kubelet" --version
 }
 
 pack_tar() {
+  verify_kube_rpms
   log "Pack ${TAR_OUT}"
   tar -czf "${TAR_OUT}" -C "${FILES_DIR}" kube
   log "Done: ${TAR_OUT}"
   log "Next: bash tools/generate_manifest.sh && bash tools/verify_manifest.sh"
+}
+
+verify_kube_rpms() {
+  log "Verify kube/ RPM bundle"
+  local pat missing=0
+  for pat in "kubeadm-${K8S_VERSION}" "kubectl-${K8S_VERSION}" "kubelet-${K8S_VERSION}" cri-tools kubernetes-cni; do
+    if ! compgen -G "${KUBE_DIR}/${pat}"*.rpm >/dev/null; then
+      echo "ERROR: missing ${pat}*.rpm in ${KUBE_DIR}" >&2
+      missing=1
+    else
+      log "  ok ${pat}*.rpm"
+    fi
+  done
+  if [[ "${missing}" -ne 0 ]]; then
+    exit 1
+  fi
 }
 
 resolve_mirror

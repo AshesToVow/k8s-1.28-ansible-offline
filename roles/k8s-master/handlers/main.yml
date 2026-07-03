@@ -1,3 +1,2 @@
 ---
-- name: reload bashrc
-  shell: source /root/.bashrc
+# kubectl completion 写入 ~/.bashrc 即可；无需 handler（source 在 Ansible 子 shell 中无效）

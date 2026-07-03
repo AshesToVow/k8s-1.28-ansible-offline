@@ -1,0 +1,70 @@
+---
+# 彻底重置 K8s 集群，便于从 0 到 1 重新部署。
+# 用法: ansible-playbook -i hosts playbook/reset-cluster.yml
+#
+# 可选变量（hosts / -e）:
+#   reset_full=true              彻底清理（默认 true）
+#   reset_wipe_containerd=true   清空 containerd 数据（彻底重置时默认 true，需重 push 镜像）
+#   reset_wipe_nfs=true          清空 NFS 导出目录（默认 true）
+#   reset_clean_install_binaries=true  清理 ops 上误装的 kubectl/kubeadm/containerd
+- name: Reset Kubernetes cluster on master and workers
+  hosts: k8s_master,k8s_node
+  gather_facts: no
+  become: yes
+  vars:
+    reset_full: true
+    reset_wipe_containerd: "{{ reset_wipe_containerd | default(true) }}"
+    reset_wipe_nfs: "{{ reset_wipe_nfs | default(true) }}"
+  tasks:
+    - name: copy reset script
+      copy:
+        src: "{{ project_root }}/tools/reset_k8s_cluster.sh"
+        dest: /root/reset_k8s_cluster.sh
+        mode: '0755'
+
+    - name: run full reset on cluster nodes
+      shell: |
+        ETCD_DATA_DIR="{{ etcd_local_dataDir | default('/export/etcd') }}" \
+        CONTAINERD_ROOT="{{ containerd_root | default('/export/containerd') }}" \
+        NFS_PATH="{{ nfs_path | default('/export/nfs') }}" \
+        WIPE_CONTAINERD="{{ reset_wipe_containerd | bool | lower }}" \
+        WIPE_NFS_DATA="{{ reset_wipe_nfs | bool | lower }}" \
+        FULL_RESET="{{ reset_full | default(true) | bool | lower }}" \
+        NODE_ROLE="{{ 'master' if inventory_hostname in groups['k8s_master'] else 'worker' }}" \
+        bash /root/reset_k8s_cluster.sh {{ '--full' if reset_full | default(true) | bool else '' }}
+      args:
+        executable: /bin/bash
+
+    - name: remove reset script
+      file:
+        path: /root/reset_k8s_cluster.sh
+        state: absent
+
+- name: Reset ops deploy artifacts and optional k8s binaries
+  hosts: install
+  gather_facts: no
+  become: yes
+  vars:
+    reset_clean_install_binaries: true
+  tasks:
+    - name: copy reset script
+      copy:
+        src: "{{ project_root }}/tools/reset_k8s_cluster.sh"
+        dest: /root/reset_k8s_cluster.sh
+        mode: '0755'
+
+    - name: clean join scripts and tmp on install node
+      shell: DEPLOY_TMP_K8S="{{ deploy_tmp_k8s }}" bash /root/reset_k8s_cluster.sh --ops-only
+      args:
+        executable: /bin/bash
+
+    - name: remove mistaken k8s binaries from install node
+      shell: bash /root/reset_k8s_cluster.sh --ops-k8s-bin
+      args:
+        executable: /bin/bash
+      when: reset_clean_install_binaries | default(true) | bool
+
+    - name: remove reset script
+      file:
+        path: /root/reset_k8s_cluster.sh
+        state: absent

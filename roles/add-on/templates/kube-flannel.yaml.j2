@@ -53,6 +53,13 @@ subjects:
   namespace: kube-system
 ---
 apiVersion: v1
+kind: ConfigMap
+metadata:
+  labels:
+    app: flannel
+    tier: node
+  name: kube-flannel-cfg
+  namespace: kube-system
 data:
   cni-conf.json: |
     {
@@ -81,13 +88,6 @@ data:
         "Type": "vxlan"
       }
     }
-kind: ConfigMap
-metadata:
-  labels:
-    app: flannel
-    tier: node
-  name: kube-flannel-cfg
-  namespace: kube-system
 ---
 apiVersion: apps/v1
 kind: DaemonSet
@@ -117,6 +117,32 @@ spec:
                 operator: In
                 values:
                 - linux
+      hostNetwork: true
+      initContainers:
+      - args:
+        - -f
+        - /flannel
+        - /opt/cni/bin/flannel
+        command:
+        - cp
+        image: "{{ domain_name }}/{{ project_name }}/flannel-cni-plugin:v1.4.0-flannel1"
+        name: install-cni-plugin
+        volumeMounts:
+        - mountPath: /opt/cni/bin
+          name: cni-plugin
+      - args:
+        - -f
+        - /etc/kube-flannel/cni-conf.json
+        - /etc/cni/net.d/10-flannel.conflist
+        command:
+        - cp
+        image: "{{ domain_name }}/{{ project_name }}/flannel:v0.25.1"
+        name: install-cni
+        volumeMounts:
+        - mountPath: /etc/cni/net.d
+          name: cni
+        - mountPath: /etc/kube-flannel/
+          name: flannel-cfg
       containers:
       - args:
         - --ip-masq
@@ -134,7 +160,7 @@ spec:
               fieldPath: metadata.namespace
         - name: EVENT_QUEUE_DEPTH
           value: "5000"
-        image: {{ domain_name }}/{{ project_name }}/flannel:v0.25.1
+        image: "{{ domain_name }}/{{ project_name }}/flannel:v0.25.1"
         name: kube-flannel
         resources:
           requests:
@@ -156,32 +182,6 @@ spec:
           name: flannel-cfg
         - mountPath: /run/xtables.lock
           name: xtables-lock
-      hostNetwork: true
-      initContainers:
-      - args:
-        - -f
-        - /flannel
-        - /opt/cni/bin/flannel
-        command:
-        - cp
-        image: {{ domain_name }}/{{ project_name }}/flannel-cni-plugin:v1.4.0-flannel1
-        name: install-cni-plugin
-        volumeMounts:
-        - mountPath: /opt/cni/bin
-          name: cni-plugin
-      - args:
-        - -f
-        - /etc/kube-flannel/cni-conf.json
-        - /etc/cni/net.d/10-flannel.conflist
-        command:
-        - cp
-        image: {{ domain_name }}/{{ project_name }}/flannel:v0.25.1
-        name: install-cni
-        volumeMounts:
-        - mountPath: /etc/cni/net.d
-          name: cni
-        - mountPath: /etc/kube-flannel/
-          name: flannel-cfg
       priorityClassName: system-node-critical
       serviceAccountName: flannel
       tolerations:

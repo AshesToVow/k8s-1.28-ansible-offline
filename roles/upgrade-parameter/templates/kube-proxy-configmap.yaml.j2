@@ -11,4 +11,6 @@ data:
 {% include 'kube-proxy-config.conf.j2' %}
 {% endfilter %}
   kubeconfig.conf: |
-{{ kube_proxy_kubeconfig_content | indent(4, first=True) }}
+{% filter indent(4, first=True) %}
+{{ kube_proxy_kubeconfig_content }}
+{% endfilter %}

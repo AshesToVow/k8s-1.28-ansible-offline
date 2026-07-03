@@ -5,8 +5,9 @@
     REPO="{{ push_item.name.split(':')[0] }}"
     TAG="{{ push_item.name.split(':')[1] }}"
     DST="{{ domain_name }}/{{ project_name }}/{{ push_item.name }}"
-    HTTP=$(curl -sk -o /dev/null -w '%{http_code}' \
-      -u "{{ harbor_user }}:{{ harbor_pwd }}" \
+    HTTP=$(curl -sS -o /dev/null -w '%{http_code}' \
+      --cacert "{{ containerd_harbor_ca_path }}" \
+      -u "$HARBOR_USER:$HARBOR_PASS" \
       -H "Accept: application/vnd.docker.distribution.manifest.v2+json" \
       "https://{{ domain_name }}/v2/{{ project_name }}/${REPO}/manifests/${TAG}" || echo "000")
     if [ "$HTTP" = "200" ]; then
@@ -18,9 +19,16 @@
       echo "image not found for pattern {{ push_item.match }}" >&2
       exit 1
     fi
+    ctr image rm "$DST" 2>/dev/null || true
     ctr image tag "$SRC" "$DST"
-    ctr image push --user "{{ harbor_user }}:{{ harbor_pwd }}" "$DST"
+    ctr image push \
+      --skip-verify \
+      --user "$HARBOR_USER:$HARBOR_PASS" \
+      "$DST"
   args:
     executable: /bin/bash
+  environment:
+    HARBOR_USER: "{{ harbor_user }}"
+    HARBOR_PASS: "{{ harbor_pwd }}"
   register: harbor_push_result
   changed_when: "'skip:' not in harbor_push_result.stdout"

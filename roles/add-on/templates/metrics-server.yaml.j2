@@ -138,6 +138,13 @@ spec:
           initialDelaySeconds: 20
           periodSeconds: 10
           failureThreshold: 3
+        resources:
+          requests:
+            cpu: {{ addon_metrics_server_resources.requests.cpu | default('100m') }}
+            memory: {{ addon_metrics_server_resources.requests.memory | default('200Mi') }}
+          limits:
+            cpu: {{ addon_metrics_server_resources.limits.cpu | default('200m') }}
+            memory: {{ addon_metrics_server_resources.limits.memory | default('400Mi') }}
         securityContext:
           readOnlyRootFilesystem: true
           runAsNonRoot: true

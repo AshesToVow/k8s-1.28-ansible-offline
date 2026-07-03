@@ -9,18 +9,12 @@
   file:
     path: /root/containerd-bin
     state: directory
-  when: >
-    containerd_version_check.rc != 0 or
-    (containerd_version | default('1.7.22')) not in containerd_version_check.stdout
 
 - name: 解压 containerd 二进制包
   unarchive:
     src: "containerd/{{ containerd_tar }}"
     dest: /root/containerd-bin
     remote_src: no
-  when: >
-    containerd_version_check.rc != 0 or
-    (containerd_version | default('1.7.22')) not in containerd_version_check.stdout
 
 - name: 确保二进制文件有执行权限
   file:
@@ -34,44 +28,27 @@
     dest: /usr/bin/runc
     mode: 0755
     remote_src: no
-  when: >
-    containerd_version_check.rc != 0 or
-    (containerd_version | default('1.7.22')) not in containerd_version_check.stdout
 
 - name: 停止 containerd 服务
   systemd:
     name: containerd
     state: stopped
   ignore_errors: yes
-  when: >
-    containerd_version_check.rc != 0 or
-    (containerd_version | default('1.7.22')) not in containerd_version_check.stdout
 
-- name: 拷贝 containerd 二进制
+- name: 拷贝 containerd 二进制（始终与离线包一致，避免系统自带残缺版）
   copy:
     src: /root/containerd-bin/bin/
     dest: /usr/bin/
     remote_src: yes
-  when: >
-    containerd_version_check.rc != 0 or
-    (containerd_version | default('1.7.22')) not in containerd_version_check.stdout
-
-- name: 设置二进制文件执行权限
-  file:
-    path: "{{ item }}"
     mode: '0755'
-  loop:
-    - /usr/bin/containerd
-    - /usr/bin/containerd-shim
-    - /usr/bin/containerd-shim-runc-v1
-    - /usr/bin/containerd-shim-runc-v2
-    - /usr/bin/ctr
+  notify: restart containerd
 
 - name: 拷贝 systemd 服务文件
   copy:
     src: containerd/containerd.service
     dest: /usr/lib/systemd/system/containerd.service
     mode: 0644
+  notify: restart containerd
 
 - name: 创建数据目录
   file:
@@ -111,12 +88,21 @@
   when: harbor_ca_content.content is defined and harbor_ca_content.content | length > 0
   notify: restart containerd
 
-- name: 渲染 config.toml
+- name: 安装 Harbor CA 到系统信任库（供 ctr 等非 CRI 客户端使用）
+  copy:
+    content: "{{ harbor_ca_content.content | b64decode }}"
+    dest: "/etc/pki/ca-trust/source/anchors/harbor-{{ domain_name | replace('.', '-') }}.crt"
+    mode: '0644'
+  when: harbor_ca_content.content is defined and harbor_ca_content.content | length > 0
+  notify: update ca trust
+
+- import_tasks: configure-config.yml
+
+- name: 安装 crictl 配置
   template:
-    src: config.toml.j2
-    dest: /etc/containerd/config.toml
-    mode: 0644
-  notify: restart containerd
+    src: crictl.yaml.j2
+    dest: /etc/crictl.yaml
+    mode: '0644'
 
 - name: systemd 重新加载
   systemd:
@@ -127,6 +113,40 @@
     name: containerd
     state: started
     enabled: yes
+
+- meta: flush_handlers
+
+- name: 重启 containerd 使二进制与配置生效
+  systemd:
+    name: containerd
+    state: restarted
+    daemon_reload: yes
+    enabled: yes
+
+- name: 验证 containerd CRI 接口可用
+  command: crictl info
+  register: cri_info
+  retries: 5
+  delay: 3
+  until: cri_info.rc == 0
+  changed_when: false
+  failed_when: false
+
+- name: 显示 containerd 日志（CRI 不可用时）
+  shell: journalctl -u containerd -n 30 --no-pager
+  register: containerd_journal
+  changed_when: false
+  when: cri_info.rc != 0
+
+- name: fail when containerd CRI is unavailable
+  fail:
+    msg: |
+      containerd CRI 不可用（crictl info 失败）。
+      常见原因：/etc/containerd/config.toml 导致 CRI 插件未加载。
+      请检查: journalctl -u containerd -n 50
+      最近日志:
+      {{ containerd_journal.stdout | default('（无日志）') }}
+  when: cri_info.rc != 0
 
 - name: 删除临时目录
   file:

@@ -1,8 +1,16 @@
 ---
+- name: wait for apiserver before manifest changes
+  wait_for:
+    host: 127.0.0.1
+    port: 6443
+    delay: 5
+    timeout: 300
+
 - name: change api port limit
   lineinfile:
     path: /etc/kubernetes/manifests/kube-apiserver.yaml
     regexp: '^\s*- --service-node-port-range='
+    insertafter: '^\s*- --service-cluster-ip-range='
     line: '    - --service-node-port-range=1-65535'
     state: present
 
@@ -10,8 +18,8 @@
   wait_for:
     host: 127.0.0.1
     port: 6443
-    delay: 3
-    timeout: 120
+    delay: 5
+    timeout: 300
 
 - name: change controller-manager bind address
   lineinfile:
@@ -25,7 +33,7 @@
     host: 127.0.0.1
     port: 10257
     delay: 3
-    timeout: 120
+    timeout: 300
 
 - name: delete controller-manager port flag
   lineinfile:
@@ -38,12 +46,13 @@
     host: 127.0.0.1
     port: 10257
     delay: 3
-    timeout: 120
+    timeout: 300
 
 - name: add node cidr allocation (Flannel only)
   lineinfile:
     path: /etc/kubernetes/manifests/kube-controller-manager.yaml
     regexp: '^\s*- --allocate-node-cidrs='
+    insertafter: '^\s*- --bind-address='
     line: '    - --allocate-node-cidrs=true'
     state: present
   when: not install_calico | default(true) | bool
@@ -52,6 +61,7 @@
   lineinfile:
     path: /etc/kubernetes/manifests/kube-controller-manager.yaml
     regexp: '^\s*- --cluster-cidr='
+    insertafter: '^\s*- --allocate-node-cidrs='
     line: '    - --cluster-cidr={{ pod_cidr }}'
     state: present
   when: not install_calico | default(true) | bool
@@ -61,7 +71,7 @@
     host: 127.0.0.1
     port: 10257
     delay: 3
-    timeout: 120
+    timeout: 300
   when: not install_calico | default(true) | bool
 
 - name: change scheduler bind address
@@ -76,7 +86,7 @@
     host: 127.0.0.1
     port: 10259
     delay: 3
-    timeout: 120
+    timeout: 300
 
 - name: delete scheduler port flag
   lineinfile:
@@ -89,7 +99,7 @@
     host: 127.0.0.1
     port: 10259
     delay: 3
-    timeout: 120
+    timeout: 300
 
 - name: ensure manifest staging directory
   file:
@@ -120,6 +130,15 @@
 
 - name: restart kube-proxy when configmap changed
   shell: kubectl rollout restart daemonset/kube-proxy -n kube-system
+  when: kube_proxy_cm_apply is changed
+
+- name: wait for nodes Ready before kube-proxy rollout
+  shell: kubectl get nodes --no-headers | awk '$2=="Ready"{found=1} END{exit !found}'
+  register: nodes_ready
+  retries: 60
+  delay: 10
+  until: nodes_ready.rc == 0
+  changed_when: false
   when: kube_proxy_cm_apply is changed
 
 - name: wait for kube-proxy daemonset ready

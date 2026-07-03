@@ -47,6 +47,10 @@
     cmd: sh install.sh
   when: not result.stat.exists
 
+- name: wait for Harbor services after first install
+  import_tasks: wait-api.yml
+  when: not result.stat.exists
+
 - name: ensure harbor is running
   shell:
     chdir: /export/server/harbor/

@@ -2,34 +2,11 @@ apiVersion: kubeproxy.config.k8s.io/v1alpha1
 kind: KubeProxyConfiguration
 bindAddress: 0.0.0.0
 clientConnection:
-  acceptContentTypes: ""
-  burst: 0
-  contentType: ""
   kubeconfig: /var/lib/kube-proxy/kubeconfig.conf
-  qps: 0
-clusterCIDR: {{ pod_cidr }}
 mode: {{ kube_proxy_mode | default('ipvs') }}
+clusterCIDR: {{ pod_cidr }}
 {% if kube_proxy_mode | default('ipvs') == 'ipvs' %}
 ipvs:
   scheduler: {{ kube_proxy_ipvs_scheduler | default('rr') }}
   strictARP: {{ kube_proxy_ipvs_strict_arp | default(true) | bool | lower }}
 {% endif %}
-conntrack:
-  maxPerCore: null
-  min: null
-  tcpCloseWaitTimeout: null
-  tcpEstablishedTimeout: null
-detectLocalMode: ""
-enableProfiling: false
-healthzBindAddress: ""
-hostnameOverride: ""
-metricsBindAddress: 127.0.0.1:10249
-nodePortAddresses: null
-oomScoreAdj: null
-portRange: ""
-showHiddenMetricsForVersion: ""
-udpIdleTimeout: 0s
-winkernel:
-  enableDSR: false
-  networkName: ""
-  sourceVip: ""
